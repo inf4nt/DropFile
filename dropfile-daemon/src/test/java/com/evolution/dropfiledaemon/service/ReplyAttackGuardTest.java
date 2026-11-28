@@ -3,7 +3,7 @@ package com.evolution.dropfiledaemon.service;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeRequestDTO;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeReadinessRequestDTO;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeSessionRequestDTO;
-import com.evolution.dropfiledaemon.multicast.MulticastMessage;
+import com.evolution.dropfiledaemon.discovery.DiscoveryMulticastMessage;
 import com.evolution.dropfiledaemon.tunnel.framework.TunnelRequestDTO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -771,9 +771,9 @@ public class ReplyAttackGuardTest {
         );
     }
 
-    private MulticastMessage.MulticastMessagePayload createMulticastPayload(UUID requestId,
-                                                                            long timestamp) {
-        return new MulticastMessage.MulticastMessagePayload(
+    private DiscoveryMulticastMessage.DiscoveryMulticastMessagePayload createMulticastPayload(UUID requestId,
+                                                                                              long timestamp) {
+        return new DiscoveryMulticastMessage.DiscoveryMulticastMessagePayload(
                 requestId,
                 Set.of(URI.create("http://127.0.0.1:8080")),
                 timestamp

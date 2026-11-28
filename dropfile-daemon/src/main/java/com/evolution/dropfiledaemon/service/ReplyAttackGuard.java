@@ -6,7 +6,7 @@ import com.evolution.dropfiledaemon.configuration.DaemonApplicationProperties;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeRequestDTO;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeReadinessRequestDTO;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeSessionRequestDTO;
-import com.evolution.dropfiledaemon.multicast.MulticastMessage;
+import com.evolution.dropfiledaemon.discovery.DiscoveryMulticastMessage;
 import com.evolution.dropfiledaemon.tunnel.framework.TunnelRequestDTO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -94,7 +94,7 @@ public class ReplyAttackGuard implements Purgeable {
     }
 
     public void multicastDiscoveryRequest(String fingerprint,
-                                          MulticastMessage.MulticastMessagePayload payload) {
+                                          DiscoveryMulticastMessage.DiscoveryMulticastMessagePayload payload) {
         Objects.requireNonNull(payload, "Multicast discovery payload must not be null");
         validatePayloadTime("Multicast discovery request", payload.timestamp(), clock.instant());
 

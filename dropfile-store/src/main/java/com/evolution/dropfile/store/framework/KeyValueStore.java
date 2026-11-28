@@ -36,12 +36,15 @@ public interface KeyValueStore<V> {
         ).values().stream().findAny().orElseThrow();
     }
 
-    default V save(String key, Function<Optional<V>, V> function) {
+    default Optional<V> save(String key, Function<Optional<V>, Optional<V>> function) {
         return save(() -> {
             Optional<V> current = get(key).map(it -> it.getValue());
-            V next = function.apply(current);
-            return Map.of(key, next);
-        }).values().stream().findFirst().orElseThrow();
+            Optional<V> next = function.apply(current);
+            if (next.isEmpty()) {
+                return Map.of();
+            }
+            return Map.of(key, next.get());
+        }).values().stream().findFirst();
     }
 
     default V save(String key, Callable<V> callable) {

@@ -1,0 +1,107 @@
+package com.evolution.dropfiledaemon.discovery;
+
+import com.evolution.dropfile.common.CommonUtils;
+import com.evolution.dropfile.common.crypto.CryptoRSA;
+import com.evolution.dropfile.store.secret.DaemonSecret;
+import com.evolution.dropfile.store.secret.DaemonSecretStore;
+import com.evolution.dropfiledaemon.bootstrap.DropFileDaemonBeforeApplicationReadyEvent;
+import com.evolution.dropfiledaemon.discovery.store.DiscoveryPeer;
+import com.evolution.dropfiledaemon.discovery.store.DiscoveryPeerStore;
+import com.evolution.dropfiledaemon.handshake.store.api.HandshakeTrustedOutStore;
+import com.evolution.dropfiledaemon.multicast.MulticastListener;
+import com.evolution.dropfiledaemon.service.ReplyAttackGuard;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
+
+import java.net.URI;
+import java.security.GeneralSecurityException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class DiscoveryMulticastListener {
+
+    private static final String DISCOVERY_TOPIC = "discovery";
+
+    private final HandshakeTrustedOutStore handshakeTrustedOutStore;
+
+    private final DiscoveryPeerStore discoveryPeerStore;
+
+    private final MulticastListener multicastListener;
+
+    private final DaemonSecretStore daemonSecretStore;
+
+    private final ReplyAttackGuard replyAttackGuard;
+
+    private final ObjectMapper objectMapper;
+
+    @EventListener(DropFileDaemonBeforeApplicationReadyEvent.class)
+    void registerDiscoveryListener() {
+        multicastListener.listener(DISCOVERY_TOPIC, bytes -> {
+            try {
+                DiscoveryMulticastMessage message = objectMapper.readValue(bytes, DiscoveryMulticastMessage.class);
+                onMulticastReceived(message);
+            } catch (Exception e) {
+                log.info("Multicast listener error {}", e.getMessage(), e);
+            }
+        });
+    }
+
+    private void onMulticastReceived(DiscoveryMulticastMessage message) throws GeneralSecurityException {
+        String remoteFingerprint = message.fingerprint();
+        DaemonSecret daemonSecret = daemonSecretStore.getRequired();
+        String localFingerprint = CommonUtils.getFingerprint(daemonSecret.publicKey());
+
+        if (remoteFingerprint.equals(localFingerprint)) {
+            CryptoRSA.verify(
+                    message.payload(),
+                    message.signature(),
+                    CryptoRSA.getPublicKey(daemonSecret.publicKey())
+            );
+            return;
+        }
+
+        List<HandshakeTrustedOutStore.TrustedOut> trustedOuts = handshakeTrustedOutStore.getAll()
+                .values()
+                .stream()
+                .filter(trustedOut -> CommonUtils.getFingerprint(
+                        trustedOut.remoteNodeKeys().publicKey()
+                ).equals(remoteFingerprint))
+                .toList();
+        if (trustedOuts.isEmpty()) {
+            return;
+        }
+
+        HandshakeTrustedOutStore.TrustedOut trustedOut = trustedOuts.getFirst();
+        CryptoRSA.verify(
+                message.payload(),
+                message.signature(),
+                CryptoRSA.getPublicKey(trustedOut.remoteNodeKeys().publicKey())
+        );
+
+        DiscoveryMulticastMessage.DiscoveryMulticastMessagePayload payload = objectMapper.readValue(
+                message.payload(),
+                DiscoveryMulticastMessage.DiscoveryMulticastMessagePayload.class
+        );
+        replyAttackGuard.multicastDiscoveryRequest(remoteFingerprint, payload);
+
+        discoveryPeerStore.save(remoteFingerprint, current -> {
+            Set<URI> remoteNodeAddresses = payload.addresses();
+
+            if (current.isPresent()) {
+                DiscoveryPeer discoveryPeer = current.get();
+                if (discoveryPeer.address().equals(remoteNodeAddresses)) {
+                    return Optional.empty();
+                }
+            }
+            return Optional.of(new DiscoveryPeer(remoteNodeAddresses, Instant.now()));
+        });
+    }
+}

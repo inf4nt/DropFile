@@ -77,6 +77,7 @@ public class MulticastListener {
     }
 
     public void listener(String topic, Consumer<byte[]> consumer) {
+        log.info("Added multicast topic listener: '{}'", topic);
         List<Consumer<byte[]>> topicConsumers = consumers.computeIfAbsent(
                 topic,
                 _ -> new CopyOnWriteArrayList<>()
