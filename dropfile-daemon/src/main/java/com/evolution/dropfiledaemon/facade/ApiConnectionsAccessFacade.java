@@ -98,12 +98,8 @@ public class ApiConnectionsAccessFacade {
             commands.add(connectionCommand);
         }
 
-        InetLocalAddressService.ConnectionAddress connectionAddress;
-        try {
-            connectionAddress = inetLocalAddressService.getConnectionAddress();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e.getMessage(), e);
-        }
+        InetLocalAddressService.ConnectionAddress connectionAddress = inetLocalAddressService.getConnectionAddress();
+
         if (!CollectionUtils.isEmpty(connectionAddress.wireless())) {
             List<String> wirelessCommands = buildConnectionsConnectCommand(connectionAddress.wireless(), accessKey);
             commands.addAll(wirelessCommands);

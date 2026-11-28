@@ -29,6 +29,12 @@ public class DaemonApplicationProperties {
 
     public final String springMvcAsyncRequestTimeout;
 
+    public final boolean daemonMulticastEnabled;
+
+    public final String daemonMulticastGroupAddress;
+
+    public final int daemonMulticastGroupPort;
+
     @Nullable
     public final String daemonExternalHost;
 
@@ -96,6 +102,9 @@ public class DaemonApplicationProperties {
             @Value("${server.tomcat.max-connections}") int serverTomcatMaxConnections,
             @Value("${server.tomcat.accept-count}") int serverTomcatAcceptCount,
             @Value("${spring.mvc.async.request-timeout}") String springMvcAsyncRequestTimeout,
+            @Value("${dropfile.daemon.multicast.enabled}") boolean daemonMulticastEnabled,
+            @Value("${dropfile.daemon.multicast.group.address}") String daemonMulticastGroupAddress,
+            @Value("${dropfile.daemon.multicast.group.port}") int daemonMulticastGroupPort,
             @Value("${dropfile.daemon.external-host:#{null}}") String daemonExternalHost,
             @Value("${dropfile.daemon.application-home.directory}") Path daemonApplicationHomeDirectory,
             @Value("${dropfile.daemon.daemon-secrets.directory}") Path daemonSecretsDirectory,
@@ -131,6 +140,9 @@ public class DaemonApplicationProperties {
         this.serverTomcatMaxConnections = serverTomcatMaxConnections;
         this.serverTomcatAcceptCount = serverTomcatAcceptCount;
         this.springMvcAsyncRequestTimeout = springMvcAsyncRequestTimeout;
+        this.daemonMulticastEnabled = daemonMulticastEnabled;
+        this.daemonMulticastGroupAddress = daemonMulticastGroupAddress;
+        this.daemonMulticastGroupPort = daemonMulticastGroupPort;
         this.daemonExternalHost = daemonExternalHost;
         this.daemonApplicationHomeDirectory = daemonApplicationHomeDirectory;
         this.daemonSecretsDirectory = daemonSecretsDirectory;

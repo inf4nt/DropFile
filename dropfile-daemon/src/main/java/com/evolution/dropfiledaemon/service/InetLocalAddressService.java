@@ -1,64 +1,118 @@
 package com.evolution.dropfiledaemon.service;
 
+import jakarta.annotation.Nullable;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
-import java.net.SocketException;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Enumeration;
-import java.util.List;
+import java.util.*;
 
+@Slf4j
 @Component
 public class InetLocalAddressService {
 
-    public ConnectionAddress getConnectionAddress() throws SocketException {
-        Enumeration<NetworkInterface> interfaces =
-                NetworkInterface.getNetworkInterfaces();
+    public ConnectionAddress getConnectionAddress() {
+        try {
+            Enumeration<NetworkInterface> interfaces =
+                    NetworkInterface.getNetworkInterfaces();
 
-        List<AddressEnvelope> wifi = new ArrayList<>();
-        List<AddressEnvelope> ethernet = new ArrayList<>();
+            List<AddressEnvelope> wifi = new ArrayList<>();
+            List<AddressEnvelope> ethernet = new ArrayList<>();
 
-        while (interfaces.hasMoreElements()) {
-            NetworkInterface iface = interfaces.nextElement();
+            while (interfaces.hasMoreElements()) {
+                NetworkInterface iface = interfaces.nextElement();
 
-            if (!iface.isUp() || iface.isLoopback() || iface.isVirtual()) {
-                continue;
-            }
-
-            String name = iface.getName().toLowerCase();
-            String display = iface.getDisplayName().toLowerCase();
-
-            Enumeration<InetAddress> addresses = iface.getInetAddresses();
-
-
-            while (addresses.hasMoreElements()) {
-                InetAddress addr = addresses.nextElement();
-
-                if (!(addr instanceof Inet4Address)) {
-                    continue;
-                }
-                if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()) {
+                if (!iface.isUp() || iface.isLoopback() || iface.isVirtual()) {
                     continue;
                 }
 
-                String wifiMatch = getWifi(name, display);
-                if (wifiMatch != null) {
-                    AddressEnvelope addressEnvelope = new AddressEnvelope(name, display, addr);
-                    wifi.add(addressEnvelope);
-                }
+                String name = iface.getName().toLowerCase();
+                String display = iface.getDisplayName().toLowerCase();
 
-                String ethernetMatch = getEthernet(name, display);
-                if (ethernetMatch != null) {
-                    AddressEnvelope addressEnvelope = new AddressEnvelope(name, display, addr);
-                    ethernet.add(addressEnvelope);
+                Enumeration<InetAddress> addresses = iface.getInetAddresses();
+
+                while (addresses.hasMoreElements()) {
+                    InetAddress addr = addresses.nextElement();
+
+                    if (!(addr instanceof Inet4Address)) {
+                        continue;
+                    }
+                    if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()) {
+                        continue;
+                    }
+
+                    String wifiMatch = getWifi(name, display);
+                    if (wifiMatch != null) {
+                        AddressEnvelope addressEnvelope = new AddressEnvelope(name, display, addr);
+                        wifi.add(addressEnvelope);
+                    }
+
+                    String ethernetMatch = getEthernet(name, display);
+                    if (ethernetMatch != null) {
+                        AddressEnvelope addressEnvelope = new AddressEnvelope(name, display, addr);
+                        ethernet.add(addressEnvelope);
+                    }
                 }
             }
+
+            return new ConnectionAddress(wifi, ethernet);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e.getMessage(), e);
         }
+    }
 
-        return new ConnectionAddress(wifi, ethernet);
+    public List<NetworkInterface> getWifiNetworkInterfaces() {
+        Collection<AddressEnvelope> wireless = getConnectionAddress().wireless();
+        return wireless.stream()
+                .map(it -> {
+                    try {
+                        return findNetworkInterface(it.name());
+                    } catch (Exception _) {
+                        return null;
+                    }
+                })
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+    }
+
+    @Nullable
+    public NetworkInterface findNetworkInterface(String interfaceName) {
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces.hasMoreElements()) {
+                NetworkInterface networkInterface = interfaces.nextElement();
+
+                boolean matches = interfaceName.equalsIgnoreCase(networkInterface.getName())
+                        || interfaceName.equalsIgnoreCase(networkInterface.getDisplayName());
+
+                if (!matches) {
+                    continue;
+                }
+
+                if (!networkInterface.isUp()) {
+                    continue;
+                }
+
+                if (!networkInterface.supportsMulticast()) {
+                    continue;
+                }
+
+                boolean hasIpv4 = networkInterface.inetAddresses().anyMatch(Inet4Address.class::isInstance);
+                if (!hasIpv4) {
+                    continue;
+                }
+
+                return networkInterface;
+            }
+            return null;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e.getMessage(), e);
+        }
     }
 
     private String getWifi(String name, String display) {
@@ -104,5 +158,4 @@ public class InetLocalAddressService {
 
     public record ConnectionAddress(Collection<AddressEnvelope> wireless, Collection<AddressEnvelope> ethernet) {
     }
-
 }

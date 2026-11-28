@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -116,9 +117,9 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
                         .getRequired(fingerprint).getValue();
                 if (isSessionHasToBeRefreshed(fingerprint, trustedOut)) {
                     log.info("Refreshing session for fingerprint {} (proactive refresh)", fingerprint);
-                    HandshakeTrustedOutStore.AddressEnvelope availableHandshakeAddressEnvelope = apiHandshakeFacade.getAvailableHandshakeAddressEnvelope(fingerprint);
+                    URI address = apiHandshakeFacade.getAvailableHandshakeAddress(fingerprint);
                     if (trustedOut.updated().equals(handshakeTrustedOutStore.getRequired(fingerprint).getValue().updated())) {
-                        apiHandshakeFacade.handshakeExtend(fingerprint, availableHandshakeAddressEnvelope.address());
+                        apiHandshakeFacade.handshakeExtend(fingerprint, address);
                     } else {
                         log.debug("Session for fingerprint {} was already refreshed by another thread", fingerprint);
                     }

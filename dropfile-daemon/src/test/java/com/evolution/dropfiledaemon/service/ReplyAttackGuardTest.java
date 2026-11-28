@@ -3,6 +3,7 @@ package com.evolution.dropfiledaemon.service;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeRequestDTO;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeReadinessRequestDTO;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeSessionRequestDTO;
+import com.evolution.dropfiledaemon.multicast.MulticastMessage;
 import com.evolution.dropfiledaemon.tunnel.framework.TunnelRequestDTO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,7 +15,9 @@ import java.time.ZoneId;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.net.URI;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -219,6 +222,42 @@ public class ReplyAttackGuardTest {
 
         assertDoesNotThrow(() -> guard.tunnelDispatcherRequest("fp1", createTunnelPayload(UUID.randomUUID(), timestamp)));
         assertDoesNotThrow(() -> guard.tunnelDispatcherRequest("fp1", createTunnelPayload(UUID.randomUUID(), timestamp)));
+    }
+
+    @Test
+    void shouldDetectMulticastDiscoveryReplayForSameFingerprintAndRequestId() {
+        advanceClockPastBootstrap();
+        var payload = createMulticastPayload(UUID.randomUUID(), testClock.millis());
+
+        guard.multicastDiscoveryRequest("fp1", payload);
+
+        assertThrows(
+                SecurityException.class,
+                () -> guard.multicastDiscoveryRequest("fp1", payload)
+        );
+    }
+
+    @Test
+    void shouldAllowMulticastDiscoveryRequestIdForDifferentFingerprints() {
+        advanceClockPastBootstrap();
+        var payload = createMulticastPayload(UUID.randomUUID(), testClock.millis());
+
+        assertDoesNotThrow(() -> guard.multicastDiscoveryRequest("fp1", payload));
+        assertDoesNotThrow(() -> guard.multicastDiscoveryRequest("fp2", payload));
+    }
+
+    @Test
+    void shouldRejectMulticastDiscoveryRequestWithExpiredTimestamp() {
+        advanceClockPastBootstrap();
+        long expiredTimestamp = testClock.instant().minus(TTL).minusMillis(1).toEpochMilli();
+
+        assertThrows(
+                SecurityException.class,
+                () -> guard.multicastDiscoveryRequest(
+                        "fp",
+                        createMulticastPayload(UUID.randomUUID(), expiredTimestamp)
+                )
+        );
     }
 
     @Test
@@ -728,6 +767,15 @@ public class ReplyAttackGuardTest {
                 "command",
                 new byte[0],
                 new TunnelRequestDTO.Configuration(false),
+                timestamp
+        );
+    }
+
+    private MulticastMessage.MulticastMessagePayload createMulticastPayload(UUID requestId,
+                                                                            long timestamp) {
+        return new MulticastMessage.MulticastMessagePayload(
+                requestId,
+                Set.of(URI.create("http://127.0.0.1:8080")),
                 timestamp
         );
     }

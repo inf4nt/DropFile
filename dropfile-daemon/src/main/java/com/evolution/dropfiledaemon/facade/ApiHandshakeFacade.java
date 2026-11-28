@@ -14,13 +14,9 @@ import com.evolution.dropfile.common.dto.ApiHandshakeRequestDTO;
 import com.evolution.dropfile.common.dto.HandshakeApiTrustOutResponseDTO;
 import com.evolution.dropfiledaemon.concurent.ConcurrentTaskService;
 import com.evolution.dropfiledaemon.crypto.CryptoConstants;
+import com.evolution.dropfiledaemon.discovery.store.DiscoveryPeerStore;
 import com.evolution.dropfiledaemon.handshake.client.HandshakeClient;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeReadinessRequestDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeReadinessResponseDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeRequestDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeResponseDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeSessionRequestDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeSessionResponseDTO;
+import com.evolution.dropfiledaemon.handshake.dto.*;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeSessionOutStore;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeTrustedOutStore;
 import com.evolution.dropfiledaemon.service.AccessKeyService;
@@ -36,17 +32,19 @@ import java.security.KeyPair;
 import java.security.PublicKey;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @RequiredArgsConstructor
 @Slf4j
 @Component
 public class ApiHandshakeFacade {
+
+    // TODO add env var
+    private static final Duration READINESS_CALL_TIMEOUT = Duration.ofSeconds(10);
 
     private final HandshakeClient handshakeClient;
 
@@ -59,6 +57,8 @@ public class ApiHandshakeFacade {
     private final HandshakeTrustedOutStore handshakeTrustedOutStore;
 
     private final HandshakeSessionOutStore handshakeSessionOutStore;
+
+    private final DiscoveryPeerStore discoveryPeerStore;
 
     private final LockableOperation lockableOperationHandshakeTrustedOutStore;
 
@@ -334,8 +334,8 @@ public class ApiHandshakeFacade {
     }
 
     public void handshakeReconnectFingerprint(String fingerprint) throws ExecutionException {
-        HandshakeTrustedOutStore.AddressEnvelope availableHandshakeAddressEnvelope = getAvailableHandshakeAddressEnvelope(fingerprint);
-        handshakeExtend(fingerprint, availableHandshakeAddressEnvelope.address());
+        URI address = getAvailableHandshakeAddress(fingerprint);
+        handshakeExtend(fingerprint, address);
     }
 
     public void disconnect(CriteriaEnvelope fingerprintCriteria) throws ExecutionException {
@@ -368,17 +368,30 @@ public class ApiHandshakeFacade {
         return mapToHandshakeApiTrustOutResponseDTO(lastHandshake.getKey(), lastHandshake.getValue());
     }
 
-    public HandshakeTrustedOutStore.AddressEnvelope getAvailableHandshakeAddressEnvelope(String fingerprint) throws ExecutionException {
+    public URI getAvailableHandshakeAddress(String fingerprint) throws ExecutionException {
         HandshakeTrustedOutStore.TrustedOut trustedOut = handshakeTrustedOutStore.getRequired(fingerprint).getValue();
 
-        List<HandshakeTrustedOutStore.AddressEnvelope> addressEnvelopes = trustedOut.addressEnvelopes()
+        List<URI> handshakeAddresses = trustedOut.addressEnvelopes()
                 .stream()
                 .sorted((o1, o2) -> o2.lastSeen().compareTo(o1.lastSeen()))
+                .map(it -> it.address())
                 .toList();
 
-        List<Callable<HandshakeTrustedOutStore.AddressEnvelope>> callables = addressEnvelopes
+        String remoteNodeFingerprint = CommonUtils.getFingerprint(trustedOut.remoteNodeKeys().publicKey());
+
+        Set<URI> discoveryAddresses = discoveryPeerStore.get(remoteNodeFingerprint)
                 .stream()
-                .map(addressEnvelope -> (Callable<HandshakeTrustedOutStore.AddressEnvelope>) () -> {
+                .map(it -> it.getValue())
+                .map(it -> it.address())
+                .flatMap(it -> it.stream())
+                .collect(Collectors.toSet());
+
+        Set<URI> addresses = Stream.concat(handshakeAddresses.stream(), discoveryAddresses.stream())
+                .collect(Collectors.toSet());
+
+        List<Callable<URI>> callables = addresses
+                .stream()
+                .map(address -> (Callable<URI>) () -> {
                     UUID requestId = UUID.randomUUID();
                     long timestamp = Instant.now().toEpochMilli();
                     HandshakeReadinessRequestDTO.Payload readinessRequestPayload = new HandshakeReadinessRequestDTO.Payload(
@@ -391,7 +404,7 @@ public class ApiHandshakeFacade {
                     HandshakeReadinessRequestDTO readinessRequest = new HandshakeReadinessRequestDTO(
                             CommonUtils.getFingerprint(trustedOut.handshake().publicRSA()), payload, signature);
 
-                    HandshakeReadinessResponseDTO readinessResponse = handshakeClient.handshakeReadiness(addressEnvelope.address(), readinessRequest);
+                    HandshakeReadinessResponseDTO readinessResponse = handshakeClient.handshakeReadiness(address, readinessRequest);
 
                     matchFingerprint(readinessResponse.fingerprint(), CryptoRSA.getPublicKey(trustedOut.handshake().remoteRSA()));
                     CryptoRSA.verify(
@@ -407,12 +420,11 @@ public class ApiHandshakeFacade {
                                 .formatted(requestId, readinessResponsePayload.requestId()));
                     }
 
-                    return addressEnvelope;
+                    return address;
                 })
                 .toList();
 
-        HandshakeTrustedOutStore.AddressEnvelope addressEnvelope = concurrentTaskService.invokeAny(callables, Duration.ofSeconds(10));
-        return addressEnvelope;
+        return concurrentTaskService.invokeAny(callables, READINESS_CALL_TIMEOUT);
     }
 
     private List<HandshakeApiTrustOutResponseDTO> mapToHandshakeApiTrustOutResponseDTOList(Map<String, HandshakeTrustedOutStore.TrustedOut> trusts) {
