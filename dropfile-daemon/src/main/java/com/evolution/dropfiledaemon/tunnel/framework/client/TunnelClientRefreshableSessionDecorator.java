@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 @Slf4j
 @Component
@@ -118,8 +119,8 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
                 if (isSessionHasToBeRefreshed(fingerprint, trustedOut)) {
                     log.info("Refreshing session for fingerprint {} (proactive refresh)", fingerprint);
                     URI address = apiHandshakeFacade.getAvailableHandshakeAddress(fingerprint);
-                    if (trustedOut.updated().equals(handshakeTrustedOutStore.getRequired(fingerprint).getValue().updated())) {
-                        apiHandshakeFacade.handshakeExtend(fingerprint, address);
+                    if (getSessionLastUpdated(trustedOut).equals(getSessionLastUpdated(handshakeTrustedOutStore.getRequired(fingerprint).getValue()))) {
+                        apiHandshakeFacade.systemHandshakeExtend(fingerprint, address);
                     } else {
                         log.debug("Session for fingerprint {} was already refreshed by another thread", fingerprint);
                     }
@@ -134,7 +135,7 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
     }
 
     private boolean isSessionHasToBeRefreshed(String fingerprint, HandshakeTrustedOutStore.TrustedOut trustedOut) {
-        Instant sessionLastUpdated = trustedOut.updated();
+        Instant sessionLastUpdated = getSessionLastUpdated(trustedOut);
 
         if (Instant.now().isAfter(sessionLastUpdated.plus(SESSION_TTL))) {
             return true;
@@ -155,7 +156,7 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
             return false;
         }
 
-        if (trustedOut.updated().isAfter(suspectedSessionEnvelope.failAt())) {
+        if (sessionLastUpdated.isAfter(suspectedSessionEnvelope.failAt())) {
             return false;
         }
 
@@ -176,15 +177,20 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
                 return;
             }
 
-            Instant sessionUpdated = handshakeTrustedOutStore
-                    .getRequired(fingerprint)
-                    .getValue()
-                    .updated();
+            HandshakeTrustedOutStore.TrustedOut trustedOut = handshakeTrustedOutStore.getRequired(fingerprint)
+                    .getValue();
+            Instant sessionUpdated = getSessionLastUpdated(trustedOut);
 
             if (sessionUpdated.isAfter(suspected.failAt())) {
                 suspectSessions.remove(fingerprint, suspected);
             }
         });
+    }
+
+    private Instant getSessionLastUpdated(HandshakeTrustedOutStore.TrustedOut trustedOut) {
+        return Stream.of(trustedOut.updated(), trustedOut.systemUpdated())
+                .max(Instant::compareTo)
+                .orElseThrow();
     }
 
     private record SuspectedSessionEnvelope(Instant failAt) {

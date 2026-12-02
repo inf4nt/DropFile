@@ -178,17 +178,49 @@ class TwoDaemonHandshakeIntegrationTest {
                 is(true)
         );
 
+        Instant baselineSystemUpdated = Instant.now().minusSeconds(10);
+        Instant baselineUpdated = baselineSystemUpdated.plusSeconds(1);
+        trustedOutStore.update(daemonBFingerprint, value -> value
+                .withSystemUpdated(baselineSystemUpdated)
+                .withUpdated(baselineUpdated));
+
         clientFacade.handshakeExtend(daemonBFingerprint, URI.create(daemonBAddress));
 
-        HandshakeTrustedOutStore.TrustedOut trustedOutAfter =
+        HandshakeTrustedOutStore.TrustedOut trustedOutAfterUserExtension =
                 trustedOutStore.getRequired(daemonBFingerprint).getValue();
+        assertThat(trustedOutAfterUserExtension.updated(), greaterThan(baselineUpdated));
+        assertThat(trustedOutAfterUserExtension.systemUpdated(), is(baselineSystemUpdated));
+        assertThat(
+                trustedOutAfterUserExtension.sessionId(),
+                is(daemonA.getBean(HandshakeSessionOutStore.class)
+                        .getRequired(daemonBFingerprint).getValue().sessionId())
+        );
+
+        clientFacade.systemHandshakeExtend(daemonBFingerprint, URI.create(daemonBAddress));
+
+        HandshakeTrustedOutStore.TrustedOut trustedOutAfterSystemExtension =
+                trustedOutStore.getRequired(daemonBFingerprint).getValue();
+        assertThat(
+                trustedOutAfterSystemExtension.updated(),
+                is(trustedOutAfterUserExtension.updated())
+        );
+        assertThat(
+                trustedOutAfterSystemExtension.systemUpdated(),
+                greaterThan(trustedOutAfterUserExtension.systemUpdated())
+        );
+        assertThat(
+                trustedOutAfterSystemExtension.sessionId(),
+                is(daemonA.getBean(HandshakeSessionOutStore.class)
+                        .getRequired(daemonBFingerprint).getValue().sessionId())
+        );
+
         DaemonSecret daemonSecretAfter = daemonB.getBean(DaemonSecretStore.class)
                 .get()
                 .orElseThrow();
 
         assertThat(
                 "remote node public key must remain unchanged after session extension",
-                Arrays.equals(remoteNodePublicKeyBefore, trustedOutAfter.remoteNodeKeys().publicKey()),
+                Arrays.equals(remoteNodePublicKeyBefore, trustedOutAfterSystemExtension.remoteNodeKeys().publicKey()),
                 is(true)
         );
         assertThat(

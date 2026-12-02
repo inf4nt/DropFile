@@ -15,12 +15,14 @@ public interface HandshakeTrustedOutStore extends KeyValueStore<HandshakeTrusted
                       List<AddressEnvelope> addressEnvelopes,
                       UUID sessionId,
                       Instant created,
+                      Instant systemUpdated,
                       Instant updated) {
         public TrustedOut {
             Objects.requireNonNull(addressEnvelopes);
             Objects.requireNonNull(handshake);
             Objects.requireNonNull(sessionId);
             Objects.requireNonNull(created);
+            Objects.requireNonNull(systemUpdated);
             Objects.requireNonNull(updated);
             addressEnvelopes.forEach(Objects::requireNonNull);
         }

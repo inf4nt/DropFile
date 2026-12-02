@@ -42,10 +42,12 @@ public class TrustedOutCommand extends AbstractCommandHttpHandler<List<Handshake
                                 dto.remoteFingerprint(),
                                 dto.publicRSA(),
                                 dto.remotePublicRSA(),
+                                dto.nodeRSA(),
                                 dto.sessionId(),
                                 addressEnvelope.address(),
                                 addressEnvelope.lastSeen(),
                                 dto.created(),
+                                dto.systemUpdated(),
                                 dto.updated()
                         ))
                 )
@@ -56,10 +58,12 @@ public class TrustedOutCommand extends AbstractCommandHttpHandler<List<Handshake
     private record TrustOutRow(String remoteFingerprint,
                                String publicRSA,
                                String remotePublicRSA,
+                               String nodeRSA,
                                UUID sessionId,
                                URI address,
                                Instant lastSeen,
                                Instant created,
+                               Instant systemUpdated,
                                Instant updated) {
     }
 }

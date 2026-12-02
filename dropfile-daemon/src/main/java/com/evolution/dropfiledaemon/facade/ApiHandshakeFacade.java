@@ -215,6 +215,7 @@ public class ApiHandshakeFacade {
                             List.of(new HandshakeTrustedOutStore.AddressEnvelope(addressURI, now)),
                             sessionId,
                             now,
+                            now,
                             now
                     );
                 });
@@ -224,7 +225,15 @@ public class ApiHandshakeFacade {
         }
     }
 
+    public void systemHandshakeExtend(String fingerprint, URI addressURI) throws ExecutionException {
+        handshakeExtend(fingerprint, addressURI, true);
+    }
+
     public void handshakeExtend(String fingerprint, URI addressURI) throws ExecutionException {
+        handshakeExtend(fingerprint, addressURI, false);
+    }
+
+    private void handshakeExtend(String fingerprint, URI addressURI, boolean systemHandshake) throws ExecutionException {
         lockableOperationHandshakeTrustedOutStore.executeWithKeyLock(fingerprint, () -> {
             HandshakeTrustedOutStore.TrustedOut trustedOut = handshakeTrustedOutStore.getRequired(fingerprint).getValue();
 
@@ -315,9 +324,15 @@ public class ApiHandshakeFacade {
                 addressEnvelopes.removeIf(it -> it.address().equals(addressURI));
                 addressEnvelopes.add(new HandshakeTrustedOutStore.AddressEnvelope(addressURI, now));
 
-                return value.withSessionId(sessionRequestId)
-                        .withAddressEnvelopes(List.copyOf(addressEnvelopes))
-                        .withUpdated(now);
+                HandshakeTrustedOutStore.TrustedOut trustedOutNew = value
+                        .withSessionId(sessionRequestId)
+                        .withAddressEnvelopes(List.copyOf(addressEnvelopes));
+                if (systemHandshake) {
+                    trustedOutNew = trustedOutNew.withSystemUpdated(now);
+                } else {
+                    trustedOutNew = trustedOutNew.withUpdated(now);
+                }
+                return trustedOutNew;
             });
         });
     }
@@ -450,6 +465,7 @@ public class ApiHandshakeFacade {
                 remoteFingerprint,
                 CommonUtils.encodeBase64(trustedOut.handshake().publicRSA()),
                 CommonUtils.encodeBase64(trustedOut.handshake().remoteRSA()),
+                CommonUtils.encodeBase64(trustedOut.remoteNodeKeys().publicKey()),
                 sessionId,
                 trustedOut.addressEnvelopes()
                         .stream()
@@ -459,6 +475,7 @@ public class ApiHandshakeFacade {
                         ))
                         .toList(),
                 trustedOut.created(),
+                trustedOut.systemUpdated(),
                 trustedOut.updated()
         );
     }
