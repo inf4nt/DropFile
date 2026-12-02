@@ -5,7 +5,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -16,22 +15,26 @@ import java.util.*;
 public class InetLocalAddressService {
 
     public ConnectionAddress getConnectionAddress() {
+        Enumeration<NetworkInterface> interfaces;
         try {
-            Enumeration<NetworkInterface> interfaces =
-                    NetworkInterface.getNetworkInterfaces();
+            interfaces = NetworkInterface.getNetworkInterfaces();
+        } catch (Exception e) {
+            log.debug("Failed to get network interfaces {}", e.getMessage(), e);
+            return new ConnectionAddress(List.of(), List.of());
+        }
 
-            List<AddressEnvelope> wifi = new ArrayList<>();
-            List<AddressEnvelope> ethernet = new ArrayList<>();
+        List<AddressEnvelope> wifi = new ArrayList<>();
+        List<AddressEnvelope> ethernet = new ArrayList<>();
 
-            while (interfaces.hasMoreElements()) {
-                NetworkInterface iface = interfaces.nextElement();
-
+        while (interfaces.hasMoreElements()) {
+            NetworkInterface iface = interfaces.nextElement();
+            try {
                 if (!iface.isUp() || iface.isLoopback() || iface.isVirtual()) {
                     continue;
                 }
 
-                String name = iface.getName().toLowerCase();
-                String display = iface.getDisplayName().toLowerCase();
+                String name = iface.getName();
+                String display = iface.getDisplayName();
 
                 Enumeration<InetAddress> addresses = iface.getInetAddresses();
 
@@ -57,12 +60,12 @@ public class InetLocalAddressService {
                         ethernet.add(addressEnvelope);
                     }
                 }
+            } catch (Exception e) {
+                log.debug("Failed to process network interface {}: {}", iface.getName(), e.getMessage(), e);
             }
-
-            return new ConnectionAddress(wifi, ethernet);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e.getMessage(), e);
         }
+
+        return new ConnectionAddress(List.copyOf(wifi), List.copyOf(ethernet));
     }
 
     public List<NetworkInterface> getWifiNetworkInterfaces() {
@@ -81,41 +84,41 @@ public class InetLocalAddressService {
     }
 
     @Nullable
-    public NetworkInterface findNetworkInterface(String interfaceName) {
-        try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            while (interfaces.hasMoreElements()) {
-                NetworkInterface networkInterface = interfaces.nextElement();
+    public NetworkInterface findNetworkInterface(String interfaceName) throws IOException {
+        Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+        while (interfaces.hasMoreElements()) {
+            NetworkInterface networkInterface = interfaces.nextElement();
 
-                boolean matches = interfaceName.equalsIgnoreCase(networkInterface.getName())
-                        || interfaceName.equalsIgnoreCase(networkInterface.getDisplayName());
+            boolean matches = interfaceName.equalsIgnoreCase(networkInterface.getName())
+                    || interfaceName.equalsIgnoreCase(networkInterface.getDisplayName());
 
-                if (!matches) {
-                    continue;
-                }
-
-                if (!networkInterface.isUp()) {
-                    continue;
-                }
-
-                if (!networkInterface.supportsMulticast()) {
-                    continue;
-                }
-
-                boolean hasIpv4 = networkInterface.inetAddresses().anyMatch(Inet4Address.class::isInstance);
-                if (!hasIpv4) {
-                    continue;
-                }
-
-                return networkInterface;
+            if (!matches) {
+                continue;
             }
-            return null;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e.getMessage(), e);
+
+            if (!networkInterface.isUp()) {
+                continue;
+            }
+
+            if (!networkInterface.supportsMulticast()) {
+                continue;
+            }
+
+            boolean hasIpv4 = networkInterface.inetAddresses().anyMatch(Inet4Address.class::isInstance);
+            if (!hasIpv4) {
+                continue;
+            }
+
+            return networkInterface;
         }
+        return null;
+
     }
 
     private String getWifi(String name, String display) {
+        name = name.toLowerCase();
+        display = display.toLowerCase();
+
         if (display.contains("wi-fi")) {
             return "wifi";
         }
@@ -138,6 +141,9 @@ public class InetLocalAddressService {
     }
 
     private static String getEthernet(String name, String display) {
+        name = name.toLowerCase();
+        display = display.toLowerCase();
+
         if (display.contains("ethernet")) {
             return "ethernet";
         }
