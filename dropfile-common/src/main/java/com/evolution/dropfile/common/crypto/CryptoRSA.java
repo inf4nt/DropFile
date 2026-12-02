@@ -26,6 +26,9 @@ public class CryptoRSA {
                 .generatePrivate(new PKCS8EncodedKeySpec(privateKey));
     }
 
+    // TODO Add domain separation to avoid accidental signature verification with the wrong data type
+    // public static byte[] sign(String info, byte[] data, PrivateKey privateKey) throws GeneralSecurityException
+
     public static byte[] sign(byte[] data, PrivateKey privateKey) throws GeneralSecurityException {
         Signature signature = Signature.getInstance(SHA256_WITH_RSA_ALGORITHM);
         signature.initSign(privateKey);

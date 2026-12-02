@@ -15,6 +15,7 @@ import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -189,6 +190,21 @@ public class CommonUtils {
         try {
             callable.call();
         } catch (Exception _) {
+        }
+    }
+
+    public static <T extends Throwable> void executeChain(Collection<VoidCallable> callables, Function<Throwable, T> exceptionMapper) throws T {
+        List<Exception> exceptions = new ArrayList<>();
+        for (VoidCallable callable : callables) {
+            try {
+                callable.call();
+            } catch (Exception e) {
+                exceptions.add(e);
+            }
+        }
+        T t = ThrowableUtils.aggregateSingleThrowable(exceptions, exceptionMapper);
+        if (t != null) {
+            throw t;
         }
     }
 

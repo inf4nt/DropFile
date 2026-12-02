@@ -1,9 +1,29 @@
 package com.evolution.dropfile.common;
 
+import jakarta.annotation.Nullable;
+
 import java.io.IOException;
 import java.util.*;
+import java.util.function.Function;
 
 public class ThrowableUtils {
+
+    @Nullable
+    public static <T extends Throwable> T aggregateSingleThrowable(@Nullable Collection<? extends Throwable> exceptions, Function<Throwable, T> exceptionMapper) {
+        Objects.requireNonNull(exceptionMapper);
+        if (exceptions == null || exceptions.isEmpty()) {
+            return null;
+        }
+
+        Throwable first = exceptions.iterator().next();
+        for (Throwable throwable : exceptions) {
+            if (throwable != first) {
+                first.addSuppressed(throwable);
+            }
+        }
+
+        return exceptionMapper.apply(first);
+    }
 
     public static IOException rethrowIOException(Throwable throwable) throws IOException {
         if (throwable instanceof Error error) {

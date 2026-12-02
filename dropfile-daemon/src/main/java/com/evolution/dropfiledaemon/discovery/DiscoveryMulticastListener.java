@@ -49,7 +49,7 @@ public class DiscoveryMulticastListener {
                 DiscoveryMulticastMessage message = objectMapper.readValue(bytes, DiscoveryMulticastMessage.class);
                 onMulticastReceived(message);
             } catch (Exception e) {
-                log.info("Multicast listener error {}", e.getMessage(), e);
+                log.warn("Multicast listener error {}", e.getMessage(), e);
             }
         });
     }

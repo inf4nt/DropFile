@@ -1,78 +1,76 @@
 package com.evolution.dropfiledaemon.multicast;
 
-import com.evolution.dropfiledaemon.bootstrap.DropFileDaemonApplicationReadyEvent;
+import com.evolution.dropfile.common.ThrowableUtils;
 import com.evolution.dropfiledaemon.configuration.DaemonApplicationProperties;
-import com.evolution.dropfiledaemon.service.InetLocalAddressService;
+import jakarta.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.event.ContextClosedEvent;
-import org.springframework.context.event.ContextRefreshedEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.*;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.DatagramChannel;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
 @Slf4j
 @Component
 public class MulticastListener {
 
+    private enum Status {
+        PENDING,
+        RUNNING,
+        CLOSED
+    }
+
     private static final int MULTICAST_SIZE = 1024;
+
+    private final AtomicReference<Status> status = new AtomicReference<>(Status.PENDING);
 
     private final Map<String, List<Consumer<byte[]>>> consumers = new ConcurrentHashMap<>();
 
-    private final InetLocalAddressService inetLocalAddressService;
-
     private final DaemonApplicationProperties applicationProperties;
 
+    @Nullable
+    private DatagramChannel receiver;
+
+    @Nullable
     private Thread receiverThread;
 
-    @EventListener(ContextRefreshedEvent.class)
-    void postConstruct() throws Exception {
-        if (!applicationProperties.daemonMulticastEnabled) {
-            log.info("Multicast disabled. Listener not started");
-            return;
-        }
-
-        List<NetworkInterface> networkInterfaces = inetLocalAddressService.getWifiNetworkInterfaces();
-        if (networkInterfaces.isEmpty()) {
-            log.info("Multicast listener not started. No Wi-Fi interfaces with multicast were found");
-            return;
-        }
-
-        log.info("Initializing multicast listener");
-        InetAddress multicastGroup = InetAddress.getByName(applicationProperties.daemonMulticastGroupAddress);
-        if (!multicastGroup.isMulticastAddress()) {
-            log.info("Multicast listener not started. Multicast address is not a multicast type {}", applicationProperties.daemonMulticastGroupAddress);
-            return;
-        }
-
-        receiverThread = getMulticastListenerThread(multicastGroup, networkInterfaces);
-    }
-
-    @EventListener(DropFileDaemonApplicationReadyEvent.class)
-    void bootstrap() {
-        if (receiverThread != null) {
-            receiverThread.start();
+    public void start(InetAddress multicastGroup, List<NetworkInterface> networkInterfaces) {
+        ensureOpen();
+        synchronized (this) {
+            ensureOpen();
+            doStart(multicastGroup, networkInterfaces);
         }
     }
 
-    @EventListener(ContextClosedEvent.class)
-    void close() {
-        if (receiverThread != null) {
-            receiverThread.interrupt();
+    public void stop() throws IOException {
+        ensureOpen();
+        synchronized (this) {
+            ensureOpen();
+            doStop();
+        }
+    }
+
+    public void close() throws IOException {
+        synchronized (this) {
+            try {
+                doStop();
+            } finally {
+                status.set(Status.CLOSED);
+            }
         }
     }
 
@@ -85,26 +83,68 @@ public class MulticastListener {
         topicConsumers.add(consumer);
     }
 
-    private Thread getMulticastListenerThread(InetAddress multicastGroup, List<NetworkInterface> networkInterfaces) {
-        return receiverThread = Thread.ofVirtual()
-                .name("multicast-listener")
-                .unstarted(() -> {
-                    try (DatagramChannel receiver = DatagramChannel.open(StandardProtocolFamily.INET)) {
-                        receiver.setOption(StandardSocketOptions.SO_REUSEADDR, true);
-                        receiver.bind(new InetSocketAddress(applicationProperties.daemonMulticastGroupPort));
+    private void doStart(InetAddress multicastGroup, List<NetworkInterface> networkInterfaces) {
+        ensureOpen();
+        if (networkInterfaces.isEmpty()) {
+            throw new IllegalArgumentException("No network interfaces supplied");
+        }
 
-                        for (NetworkInterface networkInterface : networkInterfaces) {
-                            receiver.join(multicastGroup, networkInterface);
-                            log.info("Multicast listener is running {} {} on interface {}",
-                                    applicationProperties.daemonMulticastGroupAddress,
-                                    applicationProperties.daemonMulticastGroupPort,
-                                    networkInterface.getDisplayName());
-                        }
-                        receiveAnnouncements(receiver, multicastGroup);
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e.getMessage(), e);
-                    }
-                });
+        if (!multicastGroup.isMulticastAddress()) {
+            throw new IllegalArgumentException("Address is not multicast: " + multicastGroup);
+        }
+
+        synchronized (this) {
+            ensureOpen();
+            if (!status.compareAndSet(Status.PENDING, Status.RUNNING)) {
+                throw new IllegalStateException("Already running");
+            }
+
+            try {
+                DatagramChannel datagramChannel = DatagramChannel.open(StandardProtocolFamily.INET);
+                this.receiver = datagramChannel;
+
+                datagramChannel.setOption(StandardSocketOptions.SO_REUSEADDR, true);
+                datagramChannel.bind(new InetSocketAddress(applicationProperties.daemonMulticastGroupPort));
+
+                for (NetworkInterface networkInterface : networkInterfaces) {
+                    datagramChannel.join(multicastGroup, networkInterface);
+                    Set<String> hostAddresses = networkInterface.inetAddresses()
+                            .map(it -> it.getHostAddress())
+                            .collect(Collectors.toSet());
+                    log.info("Multicast listener is running {} {} on interface {} {}",
+                            applicationProperties.daemonMulticastGroupAddress,
+                            applicationProperties.daemonMulticastGroupPort,
+                            networkInterface.getDisplayName(),
+                            hostAddresses
+                    );
+                }
+
+                receiverThread = Thread.ofVirtual()
+                        .name("multicast-listener")
+                        .start(() -> receiveAnnouncements(datagramChannel, multicastGroup));
+            } catch (Exception e) {
+                try {
+                    doStop();
+                } catch (Exception doStopException) {
+                    e.addSuppressed(doStopException);
+                }
+                throw ThrowableUtils.rethrowRuntimeException(e);
+            }
+        }
+    }
+
+    private void doStop() throws IOException {
+        if (status.get() != Status.CLOSED) {
+            status.set(Status.PENDING);
+        }
+
+        if (receiverThread != null) {
+            receiverThread.interrupt();
+        }
+
+        if (receiver != null) {
+            receiver.close();
+        }
     }
 
     private void receiveAnnouncements(DatagramChannel receiver, InetAddress multicastGroup) {
@@ -134,9 +174,7 @@ public class MulticastListener {
         } catch (AsynchronousCloseException _) {
 
         } catch (IOException e) {
-            if (receiver.isOpen()) {
-                log.error("Failed to receive multicast announcement for {}", multicastGroup, e);
-            }
+            log.error("Failed to receive multicast announcement for {}", multicastGroup, e);
         }
     }
 
@@ -155,6 +193,12 @@ public class MulticastListener {
             } catch (Exception e) {
                 log.debug("Multicast consumer failed for topic {}", topic, e);
             }
+        }
+    }
+
+    private void ensureOpen() {
+        if (status.get() == Status.CLOSED) {
+            throw new IllegalStateException();
         }
     }
 }

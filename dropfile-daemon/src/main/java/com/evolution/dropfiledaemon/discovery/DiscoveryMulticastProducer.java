@@ -9,6 +9,7 @@ import com.evolution.dropfiledaemon.bootstrap.DropFileDaemonApplicationReadyEven
 import com.evolution.dropfiledaemon.configuration.DaemonApplicationProperties;
 import com.evolution.dropfiledaemon.multicast.MulticastProducer;
 import com.evolution.dropfiledaemon.service.InetLocalAddressService;
+import jakarta.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.ContextClosedEvent;
@@ -19,6 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.net.InetAddress;
 import java.net.URI;
 import java.security.GeneralSecurityException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Set;
@@ -32,7 +34,7 @@ public class DiscoveryMulticastProducer {
 
     private static final String DISCOVERY_TOPIC = "discovery";
 
-    private static final long ANNOUNCEMENT_INTERVAL_MILLIS = 5000;
+    private static final Duration ANNOUNCEMENT_INTERVAL = Duration.ofSeconds(5);
 
     private final MulticastProducer multicastProducer;
 
@@ -47,7 +49,7 @@ public class DiscoveryMulticastProducer {
     private volatile Thread discoverySenderThread;
 
     @EventListener(DropFileDaemonApplicationReadyEvent.class)
-    void bootstrap() {
+    public void bootstrap() {
         if (!applicationProperties.daemonMulticastEnabled) {
             return;
         }
@@ -58,7 +60,7 @@ public class DiscoveryMulticastProducer {
     }
 
     @EventListener(ContextClosedEvent.class)
-    void close() {
+    public void close() {
         Thread thread = discoverySenderThread;
         if (thread != null) {
             thread.interrupt();
@@ -70,19 +72,24 @@ public class DiscoveryMulticastProducer {
 
         while (!Thread.currentThread().isInterrupted()) {
             try {
-                multicastProducer.send(DISCOVERY_TOPIC, getAnnouncement());
+                byte[] announcement = getAnnouncement();
+                if (announcement != null) {
+                    multicastProducer.send(DISCOVERY_TOPIC, announcement);
+                }
             } catch (Exception e) {
-                log.error("Discovery sending error {}", e.getMessage(), e);
+                log.warn("Discovery sending error {}", e.getMessage(), e);
             }
 
             try {
-                Thread.sleep(ANNOUNCEMENT_INTERVAL_MILLIS);
+                Thread.sleep(ANNOUNCEMENT_INTERVAL);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                break;
             }
         }
     }
 
+    @Nullable
     private byte[] getAnnouncement() {
         DaemonSecret daemonSecret = daemonSecretStore.getRequired();
 
@@ -94,6 +101,10 @@ public class DiscoveryMulticastProducer {
                     return CommonUtils.toURI(inetAddress.getHostAddress(), applicationProperties.serverPort);
                 })
                 .collect(Collectors.toSet());
+
+        if (addresses.isEmpty()) {
+            return null;
+        }
 
         DiscoveryMulticastMessage.DiscoveryMulticastMessagePayload payload =
                 new DiscoveryMulticastMessage.DiscoveryMulticastMessagePayload(
