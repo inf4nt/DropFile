@@ -132,6 +132,7 @@ public class MulticastProducer {
 
     private void doStart(InetAddress multicastGroup, List<NetworkInterface> networkInterfaces) throws IOException {
         ensureOpen();
+
         if (networkInterfaces.isEmpty()) {
             throw new IllegalArgumentException("No network interfaces supplied");
         }
@@ -161,7 +162,6 @@ public class MulticastProducer {
                     DatagramChannel sender = DatagramChannel.open(StandardProtocolFamily.INET);
                     senders.add(sender);
 
-
                     sender.setOption(StandardSocketOptions.IP_MULTICAST_IF, networkInterface);
                     sender.setOption(StandardSocketOptions.IP_MULTICAST_TTL, MULTICAST_TTL);
                     sender.setOption(StandardSocketOptions.IP_MULTICAST_LOOP, true);
@@ -172,12 +172,12 @@ public class MulticastProducer {
                             networkInterface.getDisplayName()
                     );
                 } catch (Exception e) {
-                    log.error("Error constructing multicast sender {}", e.getMessage(), e);
                     try {
                         doStop();
                     } catch (Exception doStopException) {
                         e.addSuppressed(doStopException);
                     }
+                    log.error("Error constructing multicast sender {}", e.getMessage(), e);
                     throw e;
                 }
             }

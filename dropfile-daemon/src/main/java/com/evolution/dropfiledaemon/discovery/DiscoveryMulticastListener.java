@@ -10,12 +10,13 @@ import com.evolution.dropfiledaemon.discovery.store.DiscoveryPeerStore;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeTrustedOutStore;
 import com.evolution.dropfiledaemon.multicast.MulticastListener;
 import com.evolution.dropfiledaemon.service.ReplyAttackGuard;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
@@ -43,18 +44,18 @@ public class DiscoveryMulticastListener {
     private final ObjectMapper objectMapper;
 
     @EventListener(DropFileDaemonBeforeApplicationReadyEvent.class)
-    void registerDiscoveryListener() {
+    public void registerDiscoveryListener() {
         multicastListener.listener(DISCOVERY_TOPIC, bytes -> {
             try {
                 DiscoveryMulticastMessage message = objectMapper.readValue(bytes, DiscoveryMulticastMessage.class);
                 onMulticastReceived(message);
             } catch (Exception e) {
-                log.warn("Multicast listener error {}", e.getMessage(), e);
+                log.debug("Multicast listener error {}", e.getMessage(), e);
             }
         });
     }
 
-    private void onMulticastReceived(DiscoveryMulticastMessage message) throws GeneralSecurityException {
+    private void onMulticastReceived(DiscoveryMulticastMessage message) throws IOException, GeneralSecurityException {
         String remoteFingerprint = message.fingerprint();
         DaemonSecret daemonSecret = daemonSecretStore.getRequired();
         String localFingerprint = CommonUtils.getFingerprint(daemonSecret.publicKey());

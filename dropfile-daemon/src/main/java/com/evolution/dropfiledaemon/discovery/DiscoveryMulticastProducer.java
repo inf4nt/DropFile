@@ -9,14 +9,15 @@ import com.evolution.dropfiledaemon.bootstrap.DropFileDaemonApplicationReadyEven
 import com.evolution.dropfiledaemon.configuration.DaemonApplicationProperties;
 import com.evolution.dropfiledaemon.multicast.MulticastProducer;
 import com.evolution.dropfiledaemon.service.InetLocalAddressService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
 import java.security.GeneralSecurityException;
@@ -77,7 +78,7 @@ public class DiscoveryMulticastProducer {
                     multicastProducer.send(DISCOVERY_TOPIC, announcement);
                 }
             } catch (Exception e) {
-                log.warn("Discovery sending error {}", e.getMessage(), e);
+                log.debug("Discovery sending error {}", e.getMessage(), e);
             }
 
             try {
@@ -90,7 +91,7 @@ public class DiscoveryMulticastProducer {
     }
 
     @Nullable
-    private byte[] getAnnouncement() {
+    private byte[] getAnnouncement() throws IOException {
         DaemonSecret daemonSecret = daemonSecretStore.getRequired();
 
         Collection<InetLocalAddressService.AddressEnvelope> wireless =

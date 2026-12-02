@@ -174,7 +174,7 @@ public class MulticastListener {
         } catch (AsynchronousCloseException _) {
 
         } catch (IOException e) {
-            log.error("Failed to receive multicast announcement for {}", multicastGroup, e);
+            log.debug("Failed to receive multicast announcement for {}", multicastGroup, e);
         }
     }
 
@@ -189,9 +189,10 @@ public class MulticastListener {
                 break;
             }
             try {
-                topicConsumer.accept(message.clone());
-            } catch (Exception e) {
-                log.debug("Multicast consumer failed for topic {}", topic, e);
+                byte[] bytesMessage = message.clone();
+                topicConsumer.accept(bytesMessage);
+            } catch (Exception _) {
+
             }
         }
     }

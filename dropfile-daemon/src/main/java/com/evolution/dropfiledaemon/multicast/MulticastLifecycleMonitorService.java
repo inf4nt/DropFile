@@ -51,13 +51,12 @@ public class MulticastLifecycleMonitorService {
         try {
             networkInterfacesMonitor();
         } catch (Exception e) {
-            log.warn("Multicast lifecycle error {}", e.getMessage(), e);
+            log.debug("Multicast lifecycle error {}", e.getMessage(), e);
         }
 
         monitorThread = Thread.ofVirtual()
                 .name("multicast-lifecycle-monitor")
                 .start(() -> {
-
                     while (!closed.get() && !Thread.currentThread().isInterrupted()) {
                         synchronized (this) {
                             if (closed.get()) {
@@ -67,7 +66,7 @@ public class MulticastLifecycleMonitorService {
                             try {
                                 networkInterfacesMonitor();
                             } catch (Exception e) {
-                                log.warn("Multicast lifecycle error {}", e.getMessage(), e);
+                                log.debug("Multicast lifecycle error {}", e.getMessage(), e);
                             }
                         }
 
@@ -116,7 +115,8 @@ public class MulticastLifecycleMonitorService {
             throw e;
         }
 
-        if (!multicastGroup.equals(this.multicastGroup) || !multicastNetworkInterfaces.equals(this.multicastNetworkInterfaces)) {
+        if (!multicastGroup.equals(this.multicastGroup)
+                || !multicastNetworkInterfaces.equals(this.multicastNetworkInterfaces)) {
             log.info("Multicast offline. Configuring");
             doStop();
             try {
@@ -129,7 +129,7 @@ public class MulticastLifecycleMonitorService {
                 }
                 throw e;
             }
-            log.info("Multicast back online");
+            log.info("Multicast online");
 
             this.multicastGroup = multicastGroup;
             this.multicastNetworkInterfaces = multicastNetworkInterfaces;
