@@ -106,6 +106,10 @@ public class DaemonClient {
         return sendPost("/api/connections/browse/get", new ApiConnectionsBrowseGetRequestDTO(fileIdCriteriaEnvelope, filename));
     }
 
+    public HttpResponse<byte[]> connectionsDiscoveryLs() throws IOException {
+        return sendGet("/api/connections/discovery/ls");
+    }
+
     public HttpResponse<byte[]> connectionsShareLs() throws IOException {
         return sendGet("/api/connections/share/ls");
     }
