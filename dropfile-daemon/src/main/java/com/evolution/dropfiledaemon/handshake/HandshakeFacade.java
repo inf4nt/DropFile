@@ -361,8 +361,7 @@ public class HandshakeFacade {
 
                     return new HandshakeApiTrustInResponseDTO(
                             remoteFingerprint,
-                            CommonUtils.encodeBase64(trustedIn.handshake().publicRSA()),
-                            CommonUtils.encodeBase64(trustedIn.handshake().remoteRSA()),
+                            CommonUtils.getFingerprint(trustedIn.handshake().publicRSA()),
                             sessionId,
                             trustedIn.created(),
                             trustedIn.updated()

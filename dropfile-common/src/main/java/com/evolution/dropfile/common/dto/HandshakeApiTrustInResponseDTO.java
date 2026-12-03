@@ -5,9 +5,8 @@ import jakarta.annotation.Nullable;
 import java.time.Instant;
 import java.util.UUID;
 
-public record HandshakeApiTrustInResponseDTO(String remoteFingerprint,
-                                             String publicRSA,
-                                             String remotePublicRSA,
+public record HandshakeApiTrustInResponseDTO(String remoteFp,
+                                             String currentFp,
                                              @Nullable UUID sessionId,
                                              Instant created,
                                              Instant updated) {
