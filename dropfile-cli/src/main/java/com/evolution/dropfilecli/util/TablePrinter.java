@@ -24,11 +24,9 @@ public class TablePrinter {
 
     private static final Map<String, Integer> CUSTOM_FIELD_SIZE = Map.copyOf(
             new HashMap<>() {{
+                put("fp", 10);
                 put("fingerprint", 12);
-                put("remoteFingerprint", "remoteFingerprint".length());
-                put("publicRSA", "publicRSA".length());
-                put("remotePublicRSA", "remotePublicRSA".length());
-                put("nodeRSA", "nodeRSA".length());
+                put("rsa", 10);
                 put("sessionId", "sessionId".length());
                 put("path", 25);
                 put("file", 25);

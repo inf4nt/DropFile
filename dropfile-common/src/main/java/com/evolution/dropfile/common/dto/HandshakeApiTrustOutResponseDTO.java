@@ -4,20 +4,16 @@ import jakarta.annotation.Nullable;
 
 import java.net.URI;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
-public record HandshakeApiTrustOutResponseDTO(String remoteFingerprint,
-                                              String publicRSA,
-                                              String remotePublicRSA,
-                                              String nodeRSA,
+public record HandshakeApiTrustOutResponseDTO(String remoteFp,
+                                              String remoteNodeFp,
+                                              String currentFp,
                                               @Nullable UUID sessionId,
-                                              List<AddressEnvelope> addressEnvelopes,
+                                              URI address,
+                                              Instant lastSeen,
                                               Instant created,
-                                              Instant systemUpdated,
+                                              Instant system,
                                               Instant updated) {
 
-    public record AddressEnvelope(URI address, Instant lastSeen) {
-
-    }
 }

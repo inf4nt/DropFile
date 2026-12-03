@@ -6,11 +6,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import org.springframework.stereotype.Component;
 import picocli.CommandLine;
 
-import java.net.URI;
 import java.net.http.HttpResponse;
-import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 @Component
 @CommandLine.Command(
@@ -32,38 +29,5 @@ public class TrustedOutCommand extends AbstractCommandHttpHandler<List<Handshake
     protected TypeReference<List<HandshakeApiTrustOutResponseDTO>> getTypeReference() {
         return new TypeReference<List<HandshakeApiTrustOutResponseDTO>>() {
         };
-    }
-
-    @Override
-    protected void printTable(List<HandshakeApiTrustOutResponseDTO> handshakeApiTrustOutResponseDTOList) {
-        List<TrustOutRow> rows = handshakeApiTrustOutResponseDTOList.stream()
-                .flatMap(dto -> dto.addressEnvelopes().stream()
-                        .map(addressEnvelope -> new TrustOutRow(
-                                dto.remoteFingerprint(),
-                                dto.publicRSA(),
-                                dto.remotePublicRSA(),
-                                dto.nodeRSA(),
-                                dto.sessionId(),
-                                addressEnvelope.address(),
-                                addressEnvelope.lastSeen(),
-                                dto.created(),
-                                dto.systemUpdated(),
-                                dto.updated()
-                        ))
-                )
-                .toList();
-        super.doPrintTable(rows);
-    }
-
-    private record TrustOutRow(String remoteFingerprint,
-                               String publicRSA,
-                               String remotePublicRSA,
-                               String nodeRSA,
-                               UUID sessionId,
-                               URI address,
-                               Instant lastSeen,
-                               Instant created,
-                               Instant systemUpdated,
-                               Instant updated) {
     }
 }

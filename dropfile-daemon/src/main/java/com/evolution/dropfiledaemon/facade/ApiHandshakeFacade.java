@@ -380,7 +380,18 @@ public class ApiHandshakeFacade {
 
     public HandshakeApiTrustOutResponseDTO getLatestTrustOut() {
         Map.Entry<String, HandshakeTrustedOutStore.TrustedOut> lastHandshake = handshakeTrustedOutStore.getRequiredLastUpdated();
-        return mapToHandshakeApiTrustOutResponseDTO(lastHandshake.getKey(), lastHandshake.getValue());
+        HandshakeTrustedOutStore.AddressEnvelope addressEnvelope = lastHandshake.getValue()
+                .addressEnvelopes()
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new NoSuchElementException(
+                        "No trusted out address found for fingerprint " + lastHandshake.getKey()
+                ));
+        return mapToHandshakeApiTrustOutResponseDTO(
+                lastHandshake.getKey(),
+                lastHandshake.getValue(),
+                addressEnvelope
+        );
     }
 
     public URI getAvailableHandshakeAddress(String fingerprint) throws ExecutionException {
@@ -444,16 +455,22 @@ public class ApiHandshakeFacade {
 
     private List<HandshakeApiTrustOutResponseDTO> mapToHandshakeApiTrustOutResponseDTOList(Map<String, HandshakeTrustedOutStore.TrustedOut> trusts) {
         return trusts.entrySet().stream()
-                .map(entry -> {
+                .flatMap(entry -> {
                     String remoteFingerprint = entry.getKey();
                     HandshakeTrustedOutStore.TrustedOut trustedOut = entry.getValue();
-                    return mapToHandshakeApiTrustOutResponseDTO(remoteFingerprint, trustedOut);
+                    return trustedOut.addressEnvelopes().stream()
+                            .map(addressEnvelope -> mapToHandshakeApiTrustOutResponseDTO(
+                                    remoteFingerprint,
+                                    trustedOut,
+                                    addressEnvelope
+                            ));
                 })
                 .toList();
     }
 
     private HandshakeApiTrustOutResponseDTO mapToHandshakeApiTrustOutResponseDTO(String remoteFingerprint,
-                                                                                 HandshakeTrustedOutStore.TrustedOut trustedOut) {
+                                                                                 HandshakeTrustedOutStore.TrustedOut trustedOut,
+                                                                                 HandshakeTrustedOutStore.AddressEnvelope addressEnvelope) {
         UUID sessionId = handshakeSessionOutStore
                 .get(remoteFingerprint)
                 .map(it -> it.getValue())
@@ -463,17 +480,11 @@ public class ApiHandshakeFacade {
 
         return new HandshakeApiTrustOutResponseDTO(
                 remoteFingerprint,
-                CommonUtils.encodeBase64(trustedOut.handshake().publicRSA()),
-                CommonUtils.encodeBase64(trustedOut.handshake().remoteRSA()),
-                CommonUtils.encodeBase64(trustedOut.remoteNodeKeys().publicKey()),
+                CommonUtils.getFingerprint(trustedOut.remoteNodeKeys().publicKey()),
+                CommonUtils.getFingerprint(trustedOut.handshake().publicRSA()),
                 sessionId,
-                trustedOut.addressEnvelopes()
-                        .stream()
-                        .map(addressEnvelope -> new HandshakeApiTrustOutResponseDTO.AddressEnvelope(
-                                addressEnvelope.address(),
-                                addressEnvelope.lastSeen()
-                        ))
-                        .toList(),
+                addressEnvelope.address(),
+                addressEnvelope.lastSeen(),
                 trustedOut.created(),
                 trustedOut.systemUpdated(),
                 trustedOut.updated()
