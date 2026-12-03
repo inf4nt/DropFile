@@ -53,7 +53,6 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
         );
     }
 
-
     @Override
     public void purge() {
         suspectSessions.keySet().removeIf(fingerprint -> handshakeTrustedOutStore.get(fingerprint).isEmpty());
@@ -64,16 +63,16 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
     public InputStream stream(Request request) throws IOException {
         String fingerprint = request.getFingerprint();
 
-        if (isSessionHasToBeRefreshed(fingerprint)) {
-            try {
+        try {
+            if (isSessionHasToBeRefreshed(fingerprint)) {
                 refreshSession(fingerprint);
-            } catch (Exception refreshSessionException) {
-                throw new IOException(
-                        "Failed to process tunnel request for fingerprint %s command %s due to session refresh failure"
-                                .formatted(fingerprint, request.getCommand()),
-                        refreshSessionException
-                );
             }
+        } catch (Exception refreshSessionException) {
+            throw new IOException(
+                    "Failed to process tunnel request for fingerprint %s command %s due to session refresh failure"
+                            .formatted(fingerprint, request.getCommand()),
+                    refreshSessionException
+            );
         }
 
         try {
@@ -85,7 +84,7 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
                 throw tunnelException;
             }
 
-            log.info("Tunnel request for fingerprint {} command {} failed, marking session as suspect and attempting refresh. Exception {}",
+            log.debug("Tunnel request for fingerprint {} command {} failed, marking session as suspect and attempting refresh. Exception {}",
                     fingerprint, request.getCommand(), tunnelException.getMessage(), tunnelException);
             suspectSessions.put(fingerprint, new SuspectedSessionEnvelope(Instant.now()));
 
@@ -117,15 +116,16 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
                 HandshakeTrustedOutStore.TrustedOut trustedOut = handshakeTrustedOutStore
                         .getRequired(fingerprint).getValue();
                 if (isSessionHasToBeRefreshed(fingerprint, trustedOut)) {
-                    log.info("Refreshing session for fingerprint {} (proactive refresh)", fingerprint);
+                    log.info("Refreshing session for fingerprint {}", fingerprint);
                     URI address = apiHandshakeFacade.getAvailableHandshakeAddress(fingerprint);
                     if (getSessionLastUpdated(trustedOut).equals(getSessionLastUpdated(handshakeTrustedOutStore.getRequired(fingerprint).getValue()))) {
                         apiHandshakeFacade.systemHandshakeExtend(fingerprint, address);
+                        log.info("Refreshing session for fingerprint has been completed {}", fingerprint);
                     } else {
-                        log.debug("Session for fingerprint {} was already refreshed by another thread", fingerprint);
+                        log.debug("Session for fingerprint was already refreshed by another thread {}", fingerprint);
                     }
                 } else {
-                    log.debug("Session for fingerprint {} was already refreshed by another thread", fingerprint);
+                    log.debug("Session for fingerprint was already refreshed by another thread {}", fingerprint);
                 }
                 clearResolvedSuspect(fingerprint);
             });
