@@ -20,4 +20,9 @@ public class QuickShareRmAllCommand extends AbstractCommandHttpHandler<Void> {
     public HttpResponse<byte[]> execute() throws Exception {
         return daemonClient.quickShareRmAll();
     }
+
+    @Override
+    protected boolean confirmable() {
+        return true;
+    }
 }

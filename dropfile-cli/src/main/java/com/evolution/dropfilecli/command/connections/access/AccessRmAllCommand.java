@@ -20,4 +20,9 @@ public class AccessRmAllCommand extends AbstractCommandHttpHandler<Void> {
     public HttpResponse<byte[]> execute() throws Exception {
         return daemonClient.connectionsAccessRmAll();
     }
+
+    @Override
+    protected boolean confirmable() {
+        return true;
+    }
 }

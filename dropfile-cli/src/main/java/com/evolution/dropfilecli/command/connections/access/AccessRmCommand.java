@@ -26,4 +26,9 @@ public class AccessRmCommand extends AbstractApiBatchOperationResultCommandHttpH
     public HttpResponse<byte[]> execute() throws Exception {
         return daemonClient.connectionsAccessRm(CriteriaEnvelope.map(accessIdCriteria));
     }
+
+    @Override
+    protected boolean confirmable() {
+        return true;
+    }
 }

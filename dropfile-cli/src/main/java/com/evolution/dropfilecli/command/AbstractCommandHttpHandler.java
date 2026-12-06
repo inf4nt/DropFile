@@ -16,6 +16,7 @@ import java.lang.reflect.ParameterizedType;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.Scanner;
 import java.util.stream.StreamSupport;
 
 public abstract class AbstractCommandHttpHandler<TR> extends AbstractCommandHandler {
@@ -77,7 +78,16 @@ public abstract class AbstractCommandHttpHandler<TR> extends AbstractCommandHand
     @SneakyThrows
     @Override
     public void run() {
-        handle();
+        if (confirmable()) {
+            if (runConfirmation()) {
+                System.out.println("Confirmed. Executing");
+                handle();
+            } else {
+                System.out.println("Rejected");
+            }
+        } else {
+            handle();
+        }
     }
 
     @Override
@@ -149,6 +159,25 @@ public abstract class AbstractCommandHttpHandler<TR> extends AbstractCommandHand
         List<?> data = StreamSupport.stream(iterable.spliterator(), false).toList();
         String print = TablePrinter.get(data);
         System.out.println(StringUtils.hasText(print) ? print : "No values present");
+    }
+
+    protected boolean confirmable() {
+        return false;
+    }
+
+    protected void printConfirmation() {
+        System.out.print("Operation requires confirmation. Enter 'y' to continue... ");
+    }
+
+    protected boolean runConfirmation() {
+        printConfirmation();
+        try(Scanner scanner = new Scanner(System.in)) {
+            if (!scanner.hasNextLine()) {
+                return false;
+            }
+            String input = scanner.nextLine().trim();
+            return input.equalsIgnoreCase("y") || input.equalsIgnoreCase("yes");
+        }
     }
 
     private boolean isTable() {

@@ -28,4 +28,9 @@ public class QuickShareRmCommand extends AbstractApiBatchOperationResultCommandH
     public HttpResponse<byte[]> execute() throws Exception {
         return daemonClient.quickShareRm(CriteriaEnvelope.map(idCriteria));
     }
+
+    @Override
+    protected boolean confirmable() {
+        return true;
+    }
 }

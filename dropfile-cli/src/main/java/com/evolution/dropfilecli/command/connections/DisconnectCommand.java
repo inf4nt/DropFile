@@ -32,6 +32,11 @@ public class DisconnectCommand extends AbstractCommandHttpHandler<Void> {
     }
 
     @Override
+    protected boolean confirmable() {
+        return true;
+    }
+
+    @Override
     public HttpResponse<byte[]> execute() throws Exception {
         if (arguments.all) {
             return daemonClient.handshakeDisconnectAll();

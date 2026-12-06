@@ -8,7 +8,6 @@ import picocli.CommandLine;
 
 import java.io.File;
 import java.net.http.HttpResponse;
-import java.util.Scanner;
 
 @Component
 @CommandLine.Command(
@@ -26,35 +25,19 @@ public class ShareAddCommand extends AbstractCommandHttpHandler<ApiConnectionsSh
     @CommandLine.Option(names = {"--alias"}, description = "Alias")
     private String alias;
 
-    @CommandLine.Option(names = {"-y"}, description = "Automatic yes to prompts")
-    private boolean assumeYes;
-
     @CommandLine.Option(names = {"--timeout"}, description = "Operation timeout millis")
     private Long operationTimeout;
 
     @Override
-    public void run() {
-        if (assumeYes || runConfirmation()) {
-            System.out.println("Confirmed. Executing");
-            super.run();
-        } else {
-            System.out.println("Rejected");
-        }
+    protected boolean confirmable() {
+        return true;
     }
 
-    private boolean runConfirmation() {
+    @Override
+    protected void printConfirmation() {
         System.out.println("Calculating SHA-256 checksum. Please, DO NOT turn off the screen and wait until it finishes");
         System.out.println("Large files may cause a request timeout if hashing takes too long. Pass '--timeout' (in milliseconds) to increase the limit");
-        System.out.print("Enter 'y' to continue... ");
-
-        Scanner scanner = new Scanner(System.in);
-        String input = scanner.hasNextLine() ? scanner.nextLine() : "n";
-
-        if (input == null) {
-            return false;
-        }
-
-        return input.trim().equalsIgnoreCase("y");
+        super.printConfirmation();
     }
 
     @Override

@@ -22,4 +22,9 @@ public class DownloadKillAllCommand extends AbstractCommandHttpHandler<Void> {
     public HttpResponse<byte[]> execute() throws Exception {
         return daemonClient.connectionsDownloadKillAll();
     }
+
+    @Override
+    protected boolean confirmable() {
+        return true;
+    }
 }

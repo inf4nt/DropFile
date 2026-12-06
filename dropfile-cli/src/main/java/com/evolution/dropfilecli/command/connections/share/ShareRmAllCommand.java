@@ -20,4 +20,9 @@ public class ShareRmAllCommand extends AbstractCommandHttpHandler<Void> {
     public HttpResponse<byte[]> execute() throws Exception {
         return daemonClient.connectionsShareRmAll();
     }
+
+    @Override
+    protected boolean confirmable() {
+        return true;
+    }
 }

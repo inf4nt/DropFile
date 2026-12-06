@@ -28,4 +28,9 @@ public class ShareRmCommand extends AbstractApiBatchOperationResultCommandHttpHa
     public HttpResponse<byte[]> execute() throws Exception {
         return daemonClient.connectionsShareRm(CriteriaEnvelope.map(shareFileIdCriteria));
     }
+
+    @Override
+    protected boolean confirmable() {
+        return true;
+    }
 }
