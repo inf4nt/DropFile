@@ -71,14 +71,7 @@ public class QuickShareAddCommand extends AbstractCommandHttpHandler<ApiQuickSha
     @Override
     protected void print(ApiQuickShareLsResponseDTO object) throws Exception {
         if (qrCode) {
-            spec.commandLine()
-                    .getParent()
-                    .getSubcommands()
-                    .get("show")
-                    .execute(
-                            object.id(),
-                            "--qrcode"
-                    );
+            QuickShareShowCommand.printQRCode(object);
         } else {
             super.print(object);
         }

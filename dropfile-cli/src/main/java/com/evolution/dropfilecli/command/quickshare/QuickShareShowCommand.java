@@ -5,6 +5,7 @@ import com.evolution.dropfile.common.dto.ApiQuickShareLsResponseDTO;
 import com.evolution.dropfilecli.command.AbstractCommandHttpHandler;
 import com.evolution.dropfilecli.util.ConsoleQrPrinter;
 import com.fasterxml.jackson.core.type.TypeReference;
+import jakarta.annotation.Nullable;
 import org.springframework.stereotype.Component;
 import picocli.CommandLine;
 
@@ -67,17 +68,21 @@ public class QuickShareShowCommand extends AbstractCommandHttpHandler<ApiQuickSh
         super.print(object);
 
         if (qrCode) {
-            printQRCode(object);
+            printQRCode(object, qrCodeType);
         }
     }
 
-    private void printQRCode(ApiQuickShareLsResponseDTO responseDTO) {
+    public static void printQRCode(ApiQuickShareLsResponseDTO responseDTO) {
+        printQRCode(responseDTO, null);
+    }
+
+    private static void printQRCode(ApiQuickShareLsResponseDTO responseDTO, @Nullable QRCodeType qrCodeTypeArgument) {
         if (responseDTO.expired()) {
             System.out.println("Unable to generate QRCode for expired object");
             return;
         }
 
-        List<Map.Entry<QRCodeType, String>> links = extractLinks(qrCodeType, responseDTO);
+        List<Map.Entry<QRCodeType, String>> links = extractLinks(qrCodeTypeArgument, responseDTO);
         if (links.isEmpty()) {
             System.out.println("Unable to build QRCode. No links found");
             return;
@@ -102,7 +107,7 @@ public class QuickShareShowCommand extends AbstractCommandHttpHandler<ApiQuickSh
         }
     }
 
-    private List<Map.Entry<QRCodeType, String>> extractLinks(QRCodeType qrCodeType, ApiQuickShareLsResponseDTO object) {
+    private static List<Map.Entry<QRCodeType, String>> extractLinks(QRCodeType qrCodeType, ApiQuickShareLsResponseDTO object) {
         if (qrCodeType != null) {
             return getUrlsByType(qrCodeType, object);
         }
@@ -120,7 +125,7 @@ public class QuickShareShowCommand extends AbstractCommandHttpHandler<ApiQuickSh
         return List.of();
     }
 
-    private List<Map.Entry<QRCodeType, String>> getUrlsByType(QRCodeType qrCodeType, ApiQuickShareLsResponseDTO object) {
+    private static List<Map.Entry<QRCodeType, String>> getUrlsByType(QRCodeType qrCodeType, ApiQuickShareLsResponseDTO object) {
         return switch (qrCodeType) {
             case EXTERNAL -> Optional.ofNullable(object.external())
                     .stream()
