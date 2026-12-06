@@ -78,8 +78,8 @@ public abstract class AbstractCommandHttpHandler<TR> extends AbstractCommandHand
     @SneakyThrows
     @Override
     public void run() {
-        if (confirmable()) {
-            if (runConfirmation()) {
+        if (confirmable() && !isAutoConfirmed()) {
+            if (readConfirmation()) {
                 System.out.println("Confirmed. Executing");
                 handle();
             } else {
@@ -169,7 +169,7 @@ public abstract class AbstractCommandHttpHandler<TR> extends AbstractCommandHand
         System.out.print("Operation requires confirmation. Enter 'y' to continue... ");
     }
 
-    protected boolean runConfirmation() {
+    protected boolean readConfirmation() {
         printConfirmation();
         try(Scanner scanner = new Scanner(System.in)) {
             if (!scanner.hasNextLine()) {
@@ -178,6 +178,12 @@ public abstract class AbstractCommandHttpHandler<TR> extends AbstractCommandHand
             String input = scanner.nextLine().trim();
             return input.equalsIgnoreCase("y") || input.equalsIgnoreCase("yes");
         }
+    }
+
+    private boolean isAutoConfirmed() {
+        CommandLine.ParseResult parseResult = spec.commandLine().getParseResult();
+        return parseResult != null && parseResult.asCommandLineList().stream()
+                .anyMatch(cmd -> cmd.getParseResult().hasMatchedOption("y"));
     }
 
     private boolean isTable() {

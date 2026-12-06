@@ -132,5 +132,13 @@ public class DropFileCliCommandLineRunner implements CommandLineRunner {
                     .hidden(hidden)
                     .build());
         }
+
+        if (spec.findOption("-y") == null) {
+            spec.addOption(CommandLine.Model.OptionSpec.builder("-y")
+                    .type(boolean.class)
+                    .description("Auto confirmation")
+                    .hidden(hidden)
+                    .build());
+        }
     }
 }
