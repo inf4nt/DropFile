@@ -4,13 +4,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Spinner {
 
-    private static final ProgressIndicator PROGRESS_INDICATOR = ProgressIndicator.processing();
+    private static final ProgressIndicator PROGRESS_INDICATOR = new ProgressIndicator("Processing");
 
     private static final AtomicBoolean EXECUTING = new AtomicBoolean(false);
 
-    volatile private static Thread SPINNER_THREAD;
+    private static Thread SPINNER_THREAD;
 
-    public static void start() {
+    public synchronized static void start() {
         if (!EXECUTING.compareAndSet(false, true)) {
             return;
         }
@@ -25,7 +25,7 @@ public class Spinner {
                         System.err.flush();
                     }
 
-                    Thread.sleep(500);
+                    Thread.sleep(200);
                 }
             } catch (InterruptedException _) {
 
@@ -33,7 +33,7 @@ public class Spinner {
         });
     }
 
-    public static void stop() {
+    public synchronized static void stop() {
         if (!EXECUTING.compareAndSet(true, false)) {
             return;
         }

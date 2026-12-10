@@ -16,7 +16,7 @@ public class LiveExecutionStrategy implements CommandLine.IExecutionStrategy {
 
     private static final int MAX_LIVE_ITERATION = 1_200;
 
-    private static final ProgressIndicator PROGRESS_INDICATOR = ProgressIndicator.live();
+    private static final ProgressIndicator PROGRESS_INDICATOR = new ProgressIndicator("Live");
 
     private String lastOutput = "";
 
