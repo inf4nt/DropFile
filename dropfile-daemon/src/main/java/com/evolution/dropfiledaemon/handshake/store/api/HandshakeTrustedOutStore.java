@@ -20,6 +20,7 @@ public interface HandshakeTrustedOutStore extends KeyValueStore<HandshakeTrusted
         public TrustedOut {
             Objects.requireNonNull(addressEnvelopes);
             Objects.requireNonNull(handshake);
+            Objects.requireNonNull(remoteNodeKeys);
             Objects.requireNonNull(sessionId);
             Objects.requireNonNull(created);
             Objects.requireNonNull(systemUpdated);

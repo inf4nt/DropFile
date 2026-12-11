@@ -40,7 +40,6 @@ public class ServerHandshakeRestController {
         });
     }
 
-
     @PostMapping(ServerHandshakeRestController.HANDSHAKE_SESSION_ENDPOINT)
     public WebAsyncTask<HandshakeSessionResponseDTO> sessionHandshake(HttpServletRequest httpServletRequest) {
         return new WebAsyncTask<>(() -> {
