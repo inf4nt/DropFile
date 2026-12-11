@@ -48,10 +48,10 @@ public class DiscoveryMulticastProducer {
 
     private final ObjectMapper objectMapper;
 
-    private volatile Thread discoverySenderThread;
+    private Thread discoverySenderThread;
 
     @EventListener(DropFileDaemonApplicationReadyEvent.class)
-    public void bootstrap() {
+    public synchronized void bootstrap() {
         if (!applicationProperties.daemonMulticastEnabled) {
             return;
         }
@@ -62,7 +62,7 @@ public class DiscoveryMulticastProducer {
     }
 
     @EventListener(ContextClosedEvent.class)
-    public void close() {
+    public synchronized void close() {
         Thread thread = discoverySenderThread;
         if (thread != null) {
             thread.interrupt();
