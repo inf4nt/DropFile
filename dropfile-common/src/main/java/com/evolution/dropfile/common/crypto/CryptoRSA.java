@@ -28,17 +28,6 @@ public class CryptoRSA {
                 .generatePrivate(new PKCS8EncodedKeySpec(privateKey));
     }
 
-    // TODO Add domain separation to avoid accidental signature verification with the wrong data type
-    // public static byte[] sign(String info, byte[] data, PrivateKey privateKey) throws GeneralSecurityException
-
-    @Deprecated
-    public static byte[] sign(byte[] data, PrivateKey privateKey) throws GeneralSecurityException {
-        Signature signature = Signature.getInstance(SHA256_WITH_RSA_ALGORITHM);
-        signature.initSign(privateKey);
-        signature.update(data);
-        return signature.sign();
-    }
-
     public static byte[] sign(String info, byte[] data, PrivateKey privateKey) throws GeneralSecurityException {
         Objects.requireNonNull(info);
         Objects.requireNonNull(data);
@@ -64,17 +53,6 @@ public class CryptoRSA {
         boolean verify = sig.verify(signature);
         if (!verify) {
             throw new SecurityException("Signature verification failed for: " + info);
-        }
-    }
-
-    @Deprecated
-    public static void verify(byte[] data, byte[] signature, PublicKey publicKey) throws GeneralSecurityException {
-        Signature sig = Signature.getInstance(SHA256_WITH_RSA_ALGORITHM);
-        sig.initVerify(publicKey);
-        sig.update(data);
-        boolean verify = sig.verify(signature);
-        if (!verify) {
-            throw new SecurityException("Signature verification failed");
         }
     }
 }

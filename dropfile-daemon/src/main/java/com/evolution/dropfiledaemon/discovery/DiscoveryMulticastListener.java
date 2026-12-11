@@ -5,6 +5,7 @@ import com.evolution.dropfile.common.crypto.CryptoRSA;
 import com.evolution.dropfile.store.secret.DaemonSecret;
 import com.evolution.dropfile.store.secret.DaemonSecretStore;
 import com.evolution.dropfiledaemon.bootstrap.DropFileDaemonBeforeApplicationReadyEvent;
+import com.evolution.dropfiledaemon.crypto.CryptoDomainSeparationConstants;
 import com.evolution.dropfiledaemon.discovery.store.DiscoveryPeer;
 import com.evolution.dropfiledaemon.discovery.store.DiscoveryPeerStore;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeTrustedOutStore;
@@ -62,6 +63,7 @@ public class DiscoveryMulticastListener {
 
         if (remoteFingerprint.equals(localFingerprint)) {
             CryptoRSA.verify(
+                    CryptoDomainSeparationConstants.MULTICAST_DISCOVERY_REQUEST_RESPONSE,
                     message.payload(),
                     message.signature(),
                     CryptoRSA.getPublicKey(daemonSecret.publicKey())
@@ -82,6 +84,7 @@ public class DiscoveryMulticastListener {
 
         HandshakeTrustedOutStore.TrustedOut trustedOut = trustedOuts.getFirst();
         CryptoRSA.verify(
+                CryptoDomainSeparationConstants.MULTICAST_DISCOVERY_REQUEST_RESPONSE,
                 message.payload(),
                 message.signature(),
                 CryptoRSA.getPublicKey(trustedOut.remoteNodeKeys().publicKey())

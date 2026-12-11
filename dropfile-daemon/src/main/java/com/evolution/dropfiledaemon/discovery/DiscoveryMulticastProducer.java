@@ -7,6 +7,7 @@ import com.evolution.dropfile.store.secret.DaemonSecret;
 import com.evolution.dropfile.store.secret.DaemonSecretStore;
 import com.evolution.dropfiledaemon.bootstrap.DropFileDaemonApplicationReadyEvent;
 import com.evolution.dropfiledaemon.configuration.DaemonApplicationProperties;
+import com.evolution.dropfiledaemon.crypto.CryptoDomainSeparationConstants;
 import com.evolution.dropfiledaemon.multicast.MulticastProducer;
 import com.evolution.dropfiledaemon.service.InetLocalAddressService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -120,6 +121,7 @@ public class DiscoveryMulticastProducer {
                     CommonUtils.getFingerprint(daemonSecret.publicKey()),
                     payloadBytes,
                     CryptoRSA.sign(
+                            CryptoDomainSeparationConstants.MULTICAST_DISCOVERY_REQUEST_RESPONSE,
                             payloadBytes,
                             CryptoRSA.getPrivateKey(daemonSecret.privateKey())
                     )

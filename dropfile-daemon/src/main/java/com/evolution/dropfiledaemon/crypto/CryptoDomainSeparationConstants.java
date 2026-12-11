@@ -23,4 +23,6 @@ public interface CryptoDomainSeparationConstants {
     String TUNNEL_SECRET_CLIENT = "dropfile-tunnel-client-v1";
 
     String TUNNEL_SECRET_SERVER = "dropfile-tunnel-server-v1";
+
+    String MULTICAST_DISCOVERY_REQUEST_RESPONSE = "dropfile-multicast-discovery-request-response-v1";
 }
