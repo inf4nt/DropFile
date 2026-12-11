@@ -11,7 +11,7 @@ import com.evolution.dropfile.common.dto.HandshakeApiTrustInResponseDTO;
 import com.evolution.dropfile.store.access.AccessKey;
 import com.evolution.dropfile.store.access.AccessKeyStore;
 import com.evolution.dropfile.store.secret.DaemonSecretStore;
-import com.evolution.dropfiledaemon.crypto.CryptoConstants;
+import com.evolution.dropfiledaemon.crypto.CryptoDomainSeparationConstants;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeReadinessRequestDTO;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeReadinessResponseDTO;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeRequestDTO;
@@ -78,11 +78,11 @@ public class HandshakeFacade {
 
         SecretKey secretHandshakeClientKey = cryptoTunnel.deriveSecretKey(
                 rawSecretBytes,
-                CryptoConstants.HANDSHAKE_SECRET_CLIENT_INFO
+                CryptoDomainSeparationConstants.HANDSHAKE_SECRET_CLIENT
         );
         SecretKey secretHandshakeServerKey = cryptoTunnel.deriveSecretKey(
                 rawSecretBytes,
-                CryptoConstants.HANDSHAKE_SECRET_SERVER_INFO
+                CryptoDomainSeparationConstants.HANDSHAKE_SECRET_SERVER
         );
 
         byte[] decryptMessage = cryptoTunnel.decrypt(
@@ -96,7 +96,7 @@ public class HandshakeFacade {
                 .readValue(decryptMessage, HandshakeRequestDTO.Payload.class);
 
         CryptoRSA.verify(
-                CryptoConstants.HANDSHAKE_REQUEST,
+                CryptoDomainSeparationConstants.HANDSHAKE_REQUEST,
                 decryptMessage,
                 requestDTO.signature(),
                 CryptoRSA.getPublicKey(requestPayload.publicKeyRSA())
@@ -115,7 +115,7 @@ public class HandshakeFacade {
         HandshakeResponseDTO.NodeKeys nodeKeys = new HandshakeResponseDTO.NodeKeys(
                 nodeKeysPayloadBytes,
                 CryptoRSA.sign(
-                        CryptoConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
+                        CryptoDomainSeparationConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
                         nodeKeysPayloadBytes,
                         CryptoRSA.getPrivateKey(daemonSecretStore.getRequired().privateKey()
                 ))
@@ -131,7 +131,7 @@ public class HandshakeFacade {
         byte[] responsePayloadByteArray = objectMapper.writeValueAsBytes(responsePayload);
 
         byte[] signature = CryptoRSA.sign(
-                CryptoConstants.HANDSHAKE_RESPONSE,
+                CryptoDomainSeparationConstants.HANDSHAKE_RESPONSE,
                 responsePayloadByteArray,
                 CryptoRSA.getPrivateKey(rsaKeyPair.getPrivate().getEncoded())
         );
@@ -162,12 +162,12 @@ public class HandshakeFacade {
             byte[] salt = CommonUtils.salt(requestPayload.clientSalt(), serverSalt);
             SecretKey secretTunnelClientKey = cryptoTunnel.deriveSecretKey(
                     sessionRawKey,
-                    CryptoConstants.TUNNEL_SECRET_CLIENT_INFO,
+                    CryptoDomainSeparationConstants.TUNNEL_SECRET_CLIENT,
                     salt
             );
             SecretKey secretTunnelServerKey = cryptoTunnel.deriveSecretKey(
                     sessionRawKey,
-                    CryptoConstants.TUNNEL_SECRET_SERVER_INFO,
+                    CryptoDomainSeparationConstants.TUNNEL_SECRET_SERVER,
                     salt
             );
 
@@ -224,7 +224,7 @@ public class HandshakeFacade {
         );
 
         CryptoRSA.verify(
-                CryptoConstants.HANDSHAKE_EXTEND_REQUEST,
+                CryptoDomainSeparationConstants.HANDSHAKE_EXTEND_REQUEST,
                 sessionPayloadDTOBytes,
                 sessionDTO.signature(),
                 CryptoRSA.getPublicKey(trustedIn.handshake().remoteRSA())
@@ -245,7 +245,7 @@ public class HandshakeFacade {
             );
             byte[] sessionPayloadResponseBytes = objectMapper.writeValueAsBytes(sessionPayloadResponse);
             byte[] signature = CryptoRSA.sign(
-                    CryptoConstants.HANDSHAKE_EXTEND_RESPONSE,
+                    CryptoDomainSeparationConstants.HANDSHAKE_EXTEND_RESPONSE,
                     sessionPayloadResponseBytes,
                     CryptoRSA.getPrivateKey(currentTrustedIn.handshake().privateRSA())
             );
@@ -258,12 +258,12 @@ public class HandshakeFacade {
             byte[] salt = CommonUtils.salt(sessionPayloadRequest.clientSalt(), serverSalt);
             SecretKey secretTunnelClientKey = cryptoTunnel.deriveSecretKey(
                     sessionRawKey,
-                    CryptoConstants.TUNNEL_SECRET_CLIENT_INFO,
+                    CryptoDomainSeparationConstants.TUNNEL_SECRET_CLIENT,
                     salt
             );
             SecretKey secretTunnelServerKey = cryptoTunnel.deriveSecretKey(
                     sessionRawKey,
-                    CryptoConstants.TUNNEL_SECRET_SERVER_INFO,
+                    CryptoDomainSeparationConstants.TUNNEL_SECRET_SERVER,
                     salt
             );
 
@@ -316,7 +316,7 @@ public class HandshakeFacade {
                 HandshakeReadinessRequestDTO.Payload.class
         );
         CryptoRSA.verify(
-                CryptoConstants.HANDSHAKE_READINESS_REQUEST,
+                CryptoDomainSeparationConstants.HANDSHAKE_READINESS_REQUEST,
                 requestDTO.payload(),
                 requestDTO.signature(),
                 CryptoRSA.getPublicKey(trustedIn.handshake().remoteRSA())
@@ -327,7 +327,7 @@ public class HandshakeFacade {
                 new HandshakeReadinessResponseDTO.Payload(requestPayload.requestId());
         byte[] responsePayloadBytes = objectMapper.writeValueAsBytes(responsePayload);
         byte[] signature = CryptoRSA.sign(
-                CryptoConstants.HANDSHAKE_READINESS_RESPONSE,
+                CryptoDomainSeparationConstants.HANDSHAKE_READINESS_RESPONSE,
                 responsePayloadBytes,
                 CryptoRSA.getPrivateKey(trustedIn.handshake().privateRSA())
         );

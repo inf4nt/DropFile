@@ -9,7 +9,7 @@ import com.evolution.dropfile.store.access.AccessKey;
 import com.evolution.dropfile.store.access.AccessKeyStore;
 import com.evolution.dropfile.store.secret.DaemonSecret;
 import com.evolution.dropfile.store.secret.DaemonSecretStore;
-import com.evolution.dropfiledaemon.crypto.CryptoConstants;
+import com.evolution.dropfiledaemon.crypto.CryptoDomainSeparationConstants;
 import com.evolution.dropfiledaemon.handshake.dto.*;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeSessionInStore;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeSessionInStore.SessionIn;
@@ -109,7 +109,7 @@ class ServerHandshakeRestControllerIntegrationTest {
 
         SecretKey clientHandshakeKey = cryptoTunnel.deriveSecretKey(
                 accessKey.getBytes(StandardCharsets.UTF_8),
-                CryptoConstants.HANDSHAKE_SECRET_CLIENT_INFO
+                CryptoDomainSeparationConstants.HANDSHAKE_SECRET_CLIENT
         );
 
         var requestEnvelope = cryptoTunnel.encrypt(requestPayloadBytes, aad, clientHandshakeKey);
@@ -119,7 +119,7 @@ class ServerHandshakeRestControllerIntegrationTest {
                 requestEnvelope.payload(),
                 requestEnvelope.nonce(),
                 CryptoRSA.sign(
-                        CryptoConstants.HANDSHAKE_REQUEST,
+                        CryptoDomainSeparationConstants.HANDSHAKE_REQUEST,
                         requestPayloadBytes,
                         clientRsaKeyPair.getPrivate()
                 )
@@ -136,7 +136,7 @@ class ServerHandshakeRestControllerIntegrationTest {
 
         SecretKey serverHandshakeKey = cryptoTunnel.deriveSecretKey(
                 accessKey.getBytes(StandardCharsets.UTF_8),
-                CryptoConstants.HANDSHAKE_SECRET_SERVER_INFO
+                CryptoDomainSeparationConstants.HANDSHAKE_SECRET_SERVER
         );
 
         byte[] responsePayloadBytes = cryptoTunnel.decrypt(
@@ -155,14 +155,14 @@ class ServerHandshakeRestControllerIntegrationTest {
         assertThat(responsePayload.serverSalt().length, is(16));
 
         CryptoRSA.verify(
-                CryptoConstants.HANDSHAKE_RESPONSE,
+                CryptoDomainSeparationConstants.HANDSHAKE_RESPONSE,
                 responsePayloadBytes,
                 responseDTO.signature(),
                 CryptoRSA.getPublicKey(responsePayload.publicKeyRSA())
         );
 
         CryptoRSA.verify(
-                CryptoConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
+                CryptoDomainSeparationConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
                 responsePayload.nodeKeys().nodeKeysPayload(),
                 responsePayload.nodeKeys().signature(),
                 CryptoRSA.getPublicKey(objectMapper.readValue(responsePayload.nodeKeys().nodeKeysPayload(), HandshakeResponseDTO.NodeKeysPayload.class).publicKey())
@@ -194,13 +194,13 @@ class ServerHandshakeRestControllerIntegrationTest {
 
         byte[] expectedClientTunnelKey = cryptoTunnel.deriveSecretKey(
                 sessionRawKey,
-                CryptoConstants.TUNNEL_SECRET_CLIENT_INFO,
+                CryptoDomainSeparationConstants.TUNNEL_SECRET_CLIENT,
                 salt
         ).getEncoded();
 
         byte[] expectedServerTunnelKey = cryptoTunnel.deriveSecretKey(
                 sessionRawKey,
-                CryptoConstants.TUNNEL_SECRET_SERVER_INFO,
+                CryptoDomainSeparationConstants.TUNNEL_SECRET_SERVER,
                 salt
         ).getEncoded();
 
@@ -232,7 +232,7 @@ class ServerHandshakeRestControllerIntegrationTest {
                 handshake.clientFingerprint(),
                 requestPayloadBytes,
                 CryptoRSA.sign(
-                        CryptoConstants.HANDSHAKE_EXTEND_REQUEST,
+                        CryptoDomainSeparationConstants.HANDSHAKE_EXTEND_REQUEST,
                         requestPayloadBytes,
                         handshake.clientRsaKeyPair().getPrivate()
                 )
@@ -261,7 +261,7 @@ class ServerHandshakeRestControllerIntegrationTest {
         assertThat(responsePayload.serverSalt().length, is(16));
 
         CryptoRSA.verify(
-                CryptoConstants.HANDSHAKE_EXTEND_RESPONSE,
+                CryptoDomainSeparationConstants.HANDSHAKE_EXTEND_RESPONSE,
                 responseDTO.payload(),
                 responseDTO.signature(),
                 CryptoRSA.getPublicKey(handshake.serverHandshakePayload().publicKeyRSA())
@@ -276,13 +276,13 @@ class ServerHandshakeRestControllerIntegrationTest {
 
         byte[] expectedClientKey = cryptoTunnel.deriveSecretKey(
                 sessionRawKey,
-                CryptoConstants.TUNNEL_SECRET_CLIENT_INFO,
+                CryptoDomainSeparationConstants.TUNNEL_SECRET_CLIENT,
                 salt
         ).getEncoded();
 
         byte[] expectedServerKey = cryptoTunnel.deriveSecretKey(
                 sessionRawKey,
-                CryptoConstants.TUNNEL_SECRET_SERVER_INFO,
+                CryptoDomainSeparationConstants.TUNNEL_SECRET_SERVER,
                 salt
         ).getEncoded();
 
@@ -328,7 +328,7 @@ class ServerHandshakeRestControllerIntegrationTest {
                 handshake.clientFingerprint(),
                 requestPayloadBytes,
                 CryptoRSA.sign(
-                        CryptoConstants.HANDSHAKE_READINESS_REQUEST,
+                        CryptoDomainSeparationConstants.HANDSHAKE_READINESS_REQUEST,
                         requestPayloadBytes,
                         handshake.clientRsaKeyPair().getPrivate()
                 )
@@ -356,7 +356,7 @@ class ServerHandshakeRestControllerIntegrationTest {
         assertThat(responsePayload.requestId(), is(requestId));
 
         CryptoRSA.verify(
-                CryptoConstants.HANDSHAKE_READINESS_RESPONSE,
+                CryptoDomainSeparationConstants.HANDSHAKE_READINESS_RESPONSE,
                 responseDTO.payload(),
                 responseDTO.signature(),
                 CryptoRSA.getPublicKey(handshake.serverHandshakePayload().publicKeyRSA())
@@ -390,7 +390,7 @@ class ServerHandshakeRestControllerIntegrationTest {
 
         SecretKey clientHandshakeKey = cryptoTunnel.deriveSecretKey(
                 accessKey.getBytes(StandardCharsets.UTF_8),
-                CryptoConstants.HANDSHAKE_SECRET_CLIENT_INFO
+                CryptoDomainSeparationConstants.HANDSHAKE_SECRET_CLIENT
         );
 
         var requestEnvelope = cryptoTunnel.encrypt(requestPayloadBytes, aad, clientHandshakeKey);
@@ -400,7 +400,7 @@ class ServerHandshakeRestControllerIntegrationTest {
                 requestEnvelope.payload(),
                 requestEnvelope.nonce(),
                 CryptoRSA.sign(
-                        CryptoConstants.HANDSHAKE_REQUEST,
+                        CryptoDomainSeparationConstants.HANDSHAKE_REQUEST,
                         requestPayloadBytes,
                         clientRsaKeyPair.getPrivate()
                 )
@@ -417,7 +417,7 @@ class ServerHandshakeRestControllerIntegrationTest {
 
         SecretKey serverHandshakeKey = cryptoTunnel.deriveSecretKey(
                 accessKey.getBytes(StandardCharsets.UTF_8),
-                CryptoConstants.HANDSHAKE_SECRET_SERVER_INFO
+                CryptoDomainSeparationConstants.HANDSHAKE_SECRET_SERVER
         );
 
         byte[] responsePayloadBytes = cryptoTunnel.decrypt(
@@ -436,14 +436,14 @@ class ServerHandshakeRestControllerIntegrationTest {
         assertThat(responsePayload.serverSalt().length, is(16));
 
         CryptoRSA.verify(
-                CryptoConstants.HANDSHAKE_RESPONSE,
+                CryptoDomainSeparationConstants.HANDSHAKE_RESPONSE,
                 responsePayloadBytes,
                 responseDTO.signature(),
                 CryptoRSA.getPublicKey(responsePayload.publicKeyRSA())
         );
 
         CryptoRSA.verify(
-                CryptoConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
+                CryptoDomainSeparationConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
                 responsePayload.nodeKeys().nodeKeysPayload(),
                 responsePayload.nodeKeys().signature(),
                 CryptoRSA.getPublicKey(objectMapper.readValue(responsePayload.nodeKeys().nodeKeysPayload(), HandshakeResponseDTO.NodeKeysPayload.class).publicKey())

@@ -7,7 +7,7 @@ import com.evolution.dropfile.common.crypto.CryptoRSA;
 import com.evolution.dropfile.common.crypto.CryptoTunnel;
 import com.evolution.dropfile.store.access.AccessKey;
 import com.evolution.dropfile.store.access.AccessKeyStore;
-import com.evolution.dropfiledaemon.crypto.CryptoConstants;
+import com.evolution.dropfiledaemon.crypto.CryptoDomainSeparationConstants;
 import com.evolution.dropfiledaemon.handshake.dto.HandshakeRequestDTO;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeSessionInStore;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeTrustedInStore;
@@ -266,13 +266,13 @@ class ServerHandshakeFailureIntegrationTest {
 
         SecretKey handshakeKey = cryptoTunnel.deriveSecretKey(
                 secret.getBytes(StandardCharsets.UTF_8),
-                CryptoConstants.HANDSHAKE_SECRET_CLIENT_INFO
+                CryptoDomainSeparationConstants.HANDSHAKE_SECRET_CLIENT
         );
 
         var envelope = cryptoTunnel.encrypt(payloadBytes, aad, handshakeKey);
 
         byte[] signature = CryptoRSA.sign(
-                CryptoConstants.HANDSHAKE_REQUEST,
+                CryptoDomainSeparationConstants.HANDSHAKE_REQUEST,
                 payloadBytes,
                 rsaKeyPair.getPrivate()
         );

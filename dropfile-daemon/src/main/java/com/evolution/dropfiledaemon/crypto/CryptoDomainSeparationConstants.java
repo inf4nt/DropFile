@@ -1,6 +1,6 @@
 package com.evolution.dropfiledaemon.crypto;
 
-public interface CryptoConstants {
+public interface CryptoDomainSeparationConstants {
 
     String HANDSHAKE_REQUEST = "dropfile-handshake-request-v1";
 
@@ -16,11 +16,11 @@ public interface CryptoConstants {
 
     String HANDSHAKE_READINESS_RESPONSE = "dropfile-handshake-readiness-response-v1";
 
-    String HANDSHAKE_SECRET_CLIENT_INFO = "dropfile-handshake-client-v1";
+    String HANDSHAKE_SECRET_CLIENT = "dropfile-handshake-client-v1";
 
-    String HANDSHAKE_SECRET_SERVER_INFO = "dropfile-handshake-server-v1";
+    String HANDSHAKE_SECRET_SERVER = "dropfile-handshake-server-v1";
 
-    String TUNNEL_SECRET_CLIENT_INFO = "dropfile-tunnel-client-v1";
+    String TUNNEL_SECRET_CLIENT = "dropfile-tunnel-client-v1";
 
-    String TUNNEL_SECRET_SERVER_INFO = "dropfile-tunnel-server-v1";
+    String TUNNEL_SECRET_SERVER = "dropfile-tunnel-server-v1";
 }
