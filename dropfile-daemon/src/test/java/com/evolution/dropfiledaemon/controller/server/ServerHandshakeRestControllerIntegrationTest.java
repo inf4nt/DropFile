@@ -10,12 +10,7 @@ import com.evolution.dropfile.store.access.AccessKeyStore;
 import com.evolution.dropfile.store.secret.DaemonSecret;
 import com.evolution.dropfile.store.secret.DaemonSecretStore;
 import com.evolution.dropfiledaemon.crypto.CryptoConstants;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeReadinessRequestDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeReadinessResponseDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeRequestDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeResponseDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeSessionRequestDTO;
-import com.evolution.dropfiledaemon.handshake.dto.HandshakeSessionResponseDTO;
+import com.evolution.dropfiledaemon.handshake.dto.*;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeSessionInStore;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeSessionInStore.SessionIn;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeTrustedInStore;
@@ -123,7 +118,11 @@ class ServerHandshakeRestControllerIntegrationTest {
                 accessKeyId,
                 requestEnvelope.payload(),
                 requestEnvelope.nonce(),
-                CryptoRSA.sign(requestPayloadBytes, clientRsaKeyPair.getPrivate())
+                CryptoRSA.sign(
+                        CryptoConstants.HANDSHAKE_REQUEST,
+                        requestPayloadBytes,
+                        clientRsaKeyPair.getPrivate()
+                )
         );
 
         HttpResponse<byte[]> result = post(ServerHandshakeRestController.HANDSHAKE_ENDPOINT, requestDTO);
@@ -156,9 +155,17 @@ class ServerHandshakeRestControllerIntegrationTest {
         assertThat(responsePayload.serverSalt().length, is(16));
 
         CryptoRSA.verify(
+                CryptoConstants.HANDSHAKE_RESPONSE,
                 responsePayloadBytes,
                 responseDTO.signature(),
                 CryptoRSA.getPublicKey(responsePayload.publicKeyRSA())
+        );
+
+        CryptoRSA.verify(
+                CryptoConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
+                responsePayload.nodeKeys().nodeKeysPayload(),
+                responsePayload.nodeKeys().signature(),
+                CryptoRSA.getPublicKey(objectMapper.readValue(responsePayload.nodeKeys().nodeKeysPayload(), HandshakeResponseDTO.NodeKeysPayload.class).publicKey())
         );
 
         assertThat("access key must be consumed", accessKeyStore.get(accessKeyId).isPresent(), is(false));
@@ -224,7 +231,11 @@ class ServerHandshakeRestControllerIntegrationTest {
         HandshakeSessionRequestDTO requestDTO = new HandshakeSessionRequestDTO(
                 handshake.clientFingerprint(),
                 requestPayloadBytes,
-                CryptoRSA.sign(requestPayloadBytes, handshake.clientRsaKeyPair().getPrivate())
+                CryptoRSA.sign(
+                        CryptoConstants.HANDSHAKE_EXTEND_REQUEST,
+                        requestPayloadBytes,
+                        handshake.clientRsaKeyPair().getPrivate()
+                )
         );
 
         HttpResponse<byte[]> result = post(
@@ -250,6 +261,7 @@ class ServerHandshakeRestControllerIntegrationTest {
         assertThat(responsePayload.serverSalt().length, is(16));
 
         CryptoRSA.verify(
+                CryptoConstants.HANDSHAKE_EXTEND_RESPONSE,
                 responseDTO.payload(),
                 responseDTO.signature(),
                 CryptoRSA.getPublicKey(handshake.serverHandshakePayload().publicKeyRSA())
@@ -315,7 +327,11 @@ class ServerHandshakeRestControllerIntegrationTest {
         HandshakeReadinessRequestDTO requestDTO = new HandshakeReadinessRequestDTO(
                 handshake.clientFingerprint(),
                 requestPayloadBytes,
-                CryptoRSA.sign(requestPayloadBytes, handshake.clientRsaKeyPair().getPrivate())
+                CryptoRSA.sign(
+                        CryptoConstants.HANDSHAKE_READINESS_REQUEST,
+                        requestPayloadBytes,
+                        handshake.clientRsaKeyPair().getPrivate()
+                )
         );
 
         HttpResponse<byte[]> result = post(
@@ -340,6 +356,7 @@ class ServerHandshakeRestControllerIntegrationTest {
         assertThat(responsePayload.requestId(), is(requestId));
 
         CryptoRSA.verify(
+                CryptoConstants.HANDSHAKE_READINESS_RESPONSE,
                 responseDTO.payload(),
                 responseDTO.signature(),
                 CryptoRSA.getPublicKey(handshake.serverHandshakePayload().publicKeyRSA())
@@ -382,7 +399,11 @@ class ServerHandshakeRestControllerIntegrationTest {
                 accessKeyId,
                 requestEnvelope.payload(),
                 requestEnvelope.nonce(),
-                CryptoRSA.sign(requestPayloadBytes, clientRsaKeyPair.getPrivate())
+                CryptoRSA.sign(
+                        CryptoConstants.HANDSHAKE_REQUEST,
+                        requestPayloadBytes,
+                        clientRsaKeyPair.getPrivate()
+                )
         );
 
         HttpResponse<byte[]> result = post(ServerHandshakeRestController.HANDSHAKE_ENDPOINT, requestDTO);
@@ -415,9 +436,17 @@ class ServerHandshakeRestControllerIntegrationTest {
         assertThat(responsePayload.serverSalt().length, is(16));
 
         CryptoRSA.verify(
+                CryptoConstants.HANDSHAKE_RESPONSE,
                 responsePayloadBytes,
                 responseDTO.signature(),
                 CryptoRSA.getPublicKey(responsePayload.publicKeyRSA())
+        );
+
+        CryptoRSA.verify(
+                CryptoConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
+                responsePayload.nodeKeys().nodeKeysPayload(),
+                responsePayload.nodeKeys().signature(),
+                CryptoRSA.getPublicKey(objectMapper.readValue(responsePayload.nodeKeys().nodeKeysPayload(), HandshakeResponseDTO.NodeKeysPayload.class).publicKey())
         );
 
         assertThat(

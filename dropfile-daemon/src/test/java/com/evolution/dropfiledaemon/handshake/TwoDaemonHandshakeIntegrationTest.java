@@ -114,8 +114,7 @@ class TwoDaemonHandshakeIntegrationTest {
         byte[] requestBody = objectMapper.writeValueAsBytes(requestDTO);
 
         DaemonSecret daemonSecret = daemonA.getBean(DaemonSecretStore.class)
-                .get()
-                .orElseThrow();
+                .getRequired();
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(daemonAAddress + "/api/handshake"))
@@ -167,8 +166,7 @@ class TwoDaemonHandshakeIntegrationTest {
         HandshakeTrustedOutStore.TrustedOut trustedOutBefore =
                 trustedOutStore.getRequired(daemonBFingerprint).getValue();
         DaemonSecret daemonSecretBefore = daemonB.getBean(DaemonSecretStore.class)
-                .get()
-                .orElseThrow();
+                .getRequired();
         byte[] remoteNodePublicKeyBefore = trustedOutBefore.remoteNodeKeys().publicKey().clone();
         byte[] daemonPublicKeyBefore = daemonSecretBefore.publicKey().clone();
         byte[] daemonPrivateKeyBefore = daemonSecretBefore.privateKey().clone();
@@ -215,8 +213,7 @@ class TwoDaemonHandshakeIntegrationTest {
         );
 
         DaemonSecret daemonSecretAfter = daemonB.getBean(DaemonSecretStore.class)
-                .get()
-                .orElseThrow();
+                .getRequired();
 
         assertThat(
                 "remote node public key must remain unchanged after session extension",
@@ -304,6 +301,16 @@ class TwoDaemonHandshakeIntegrationTest {
                 Arrays.equals(
                         trustedOut.handshake().remoteRSA(),
                         trustedIn.handshake().publicRSA()
+                ),
+                is(true)
+        );
+
+        assertThat(
+                Arrays.equals(
+                        trustedOut.remoteNodeKeys().publicKey(),
+                        daemonB.getBean(DaemonSecretStore.class)
+                                .getRequired()
+                                .publicKey()
                 ),
                 is(true)
         );

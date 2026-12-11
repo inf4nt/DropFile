@@ -109,6 +109,7 @@ public class ApiHandshakeFacade {
             );
 
             byte[] signature = CryptoRSA.sign(
+                    CryptoConstants.HANDSHAKE_REQUEST,
                     requestPayloadByteArray,
                     rsaKeyPair.getPrivate()
             );
@@ -140,6 +141,7 @@ public class ApiHandshakeFacade {
             );
 
             CryptoRSA.verify(
+                    CryptoConstants.HANDSHAKE_RESPONSE,
                     decryptResponsePayload,
                     handshakeResponseDTO.signature(),
                     CryptoRSA.getPublicKey(responsePayload.publicKeyRSA())
@@ -151,6 +153,7 @@ public class ApiHandshakeFacade {
                     HandshakeResponseDTO.NodeKeysPayload.class
             );
             CryptoRSA.verify(
+                    CryptoConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
                     nodeKeys.nodeKeysPayload(),
                     nodeKeys.signature(),
                     CryptoRSA.getPublicKey(nodeKeysPayload.publicKey())
@@ -250,6 +253,7 @@ public class ApiHandshakeFacade {
             );
             byte[] sessionPayloadRequestBytes = objectMapper.writeValueAsBytes(sessionPayloadRequest);
             byte[] signature = CryptoRSA.sign(
+                    CryptoConstants.HANDSHAKE_EXTEND_REQUEST,
                     sessionPayloadRequestBytes,
                     CryptoRSA.getPrivateKey(trustedOut.handshake().privateRSA())
             );
@@ -269,6 +273,7 @@ public class ApiHandshakeFacade {
             String remoteFingerprint = sessionResponse.fingerprint();
             matchFingerprint(remoteFingerprint, CryptoRSA.getPublicKey(trustedOut.handshake().remoteRSA()));
             CryptoRSA.verify(
+                    CryptoConstants.HANDSHAKE_EXTEND_RESPONSE,
                     sessionResponse.payload(),
                     sessionResponse.signature(),
                     CryptoRSA.getPublicKey(trustedOut.handshake().remoteRSA())
@@ -424,6 +429,7 @@ public class ApiHandshakeFacade {
                             requestId, timestamp);
                     byte[] payload = objectMapper.writeValueAsBytes(readinessRequestPayload);
                     byte[] signature = CryptoRSA.sign(
+                            CryptoConstants.HANDSHAKE_READINESS_REQUEST,
                             payload,
                             CryptoRSA.getPrivateKey(trustedOut.handshake().privateRSA())
                     );
@@ -434,6 +440,7 @@ public class ApiHandshakeFacade {
 
                     matchFingerprint(readinessResponse.fingerprint(), CryptoRSA.getPublicKey(trustedOut.handshake().remoteRSA()));
                     CryptoRSA.verify(
+                            CryptoConstants.HANDSHAKE_READINESS_RESPONSE,
                             readinessResponse.payload(),
                             readinessResponse.signature(),
                             CryptoRSA.getPublicKey(trustedOut.handshake().remoteRSA())

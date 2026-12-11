@@ -96,6 +96,7 @@ public class HandshakeFacade {
                 .readValue(decryptMessage, HandshakeRequestDTO.Payload.class);
 
         CryptoRSA.verify(
+                CryptoConstants.HANDSHAKE_REQUEST,
                 decryptMessage,
                 requestDTO.signature(),
                 CryptoRSA.getPublicKey(requestPayload.publicKeyRSA())
@@ -113,8 +114,10 @@ public class HandshakeFacade {
         byte[] nodeKeysPayloadBytes = objectMapper.writeValueAsBytes(nodeKeysPayload);
         HandshakeResponseDTO.NodeKeys nodeKeys = new HandshakeResponseDTO.NodeKeys(
                 nodeKeysPayloadBytes,
-                CryptoRSA.sign(nodeKeysPayloadBytes, CryptoRSA.getPrivateKey(
-                        daemonSecretStore.getRequired().privateKey()
+                CryptoRSA.sign(
+                        CryptoConstants.HANDSHAKE_NODE_KEYS_REQUEST_RESPONSE,
+                        nodeKeysPayloadBytes,
+                        CryptoRSA.getPrivateKey(daemonSecretStore.getRequired().privateKey()
                 ))
         );
 
@@ -128,6 +131,7 @@ public class HandshakeFacade {
         byte[] responsePayloadByteArray = objectMapper.writeValueAsBytes(responsePayload);
 
         byte[] signature = CryptoRSA.sign(
+                CryptoConstants.HANDSHAKE_RESPONSE,
                 responsePayloadByteArray,
                 CryptoRSA.getPrivateKey(rsaKeyPair.getPrivate().getEncoded())
         );
@@ -220,6 +224,7 @@ public class HandshakeFacade {
         );
 
         CryptoRSA.verify(
+                CryptoConstants.HANDSHAKE_EXTEND_REQUEST,
                 sessionPayloadDTOBytes,
                 sessionDTO.signature(),
                 CryptoRSA.getPublicKey(trustedIn.handshake().remoteRSA())
@@ -240,6 +245,7 @@ public class HandshakeFacade {
             );
             byte[] sessionPayloadResponseBytes = objectMapper.writeValueAsBytes(sessionPayloadResponse);
             byte[] signature = CryptoRSA.sign(
+                    CryptoConstants.HANDSHAKE_EXTEND_RESPONSE,
                     sessionPayloadResponseBytes,
                     CryptoRSA.getPrivateKey(currentTrustedIn.handshake().privateRSA())
             );
@@ -310,6 +316,7 @@ public class HandshakeFacade {
                 HandshakeReadinessRequestDTO.Payload.class
         );
         CryptoRSA.verify(
+                CryptoConstants.HANDSHAKE_READINESS_REQUEST,
                 requestDTO.payload(),
                 requestDTO.signature(),
                 CryptoRSA.getPublicKey(trustedIn.handshake().remoteRSA())
@@ -320,6 +327,7 @@ public class HandshakeFacade {
                 new HandshakeReadinessResponseDTO.Payload(requestPayload.requestId());
         byte[] responsePayloadBytes = objectMapper.writeValueAsBytes(responsePayload);
         byte[] signature = CryptoRSA.sign(
+                CryptoConstants.HANDSHAKE_READINESS_RESPONSE,
                 responsePayloadBytes,
                 CryptoRSA.getPrivateKey(trustedIn.handshake().privateRSA())
         );

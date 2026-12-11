@@ -271,7 +271,11 @@ class ServerHandshakeFailureIntegrationTest {
 
         var envelope = cryptoTunnel.encrypt(payloadBytes, aad, handshakeKey);
 
-        byte[] signature = CryptoRSA.sign(payloadBytes, rsaKeyPair.getPrivate());
+        byte[] signature = CryptoRSA.sign(
+                CryptoConstants.HANDSHAKE_REQUEST,
+                payloadBytes,
+                rsaKeyPair.getPrivate()
+        );
 
         if (invalidateSignature) {
             signature = signature.clone();
