@@ -110,6 +110,7 @@ public class GlobalOncePerRequestFilter extends OncePerRequestFilter {
                 path.startsWith(ServerTunnelRestController.TUNNEL_ENDPOINT) ||
                 path.startsWith(ServerHandshakeRestController.HANDSHAKE_ENDPOINT) ||
                 path.startsWith(ServerHandshakeRestController.HANDSHAKE_SESSION_ENDPOINT) ||
+                path.startsWith(ServerHandshakeRestController.HANDSHAKE_READINESS_ENDPOINT) ||
                 path.startsWith(ServerQuickShareRestController.QUICKSHARE_ENDPOINT);
     }
 

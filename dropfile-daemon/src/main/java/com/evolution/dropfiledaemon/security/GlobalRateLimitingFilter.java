@@ -27,7 +27,8 @@ public class GlobalRateLimitingFilter extends OncePerRequestFilter {
 
     private static final Set<String> HANDSHAKE_ENDPOINTS = Set.of(
             ServerHandshakeRestController.HANDSHAKE_ENDPOINT,
-            ServerHandshakeRestController.HANDSHAKE_SESSION_ENDPOINT
+            ServerHandshakeRestController.HANDSHAKE_SESSION_ENDPOINT,
+            ServerHandshakeRestController.HANDSHAKE_READINESS_ENDPOINT
     );
 
     private final Semaphore handshakeSemaphore;

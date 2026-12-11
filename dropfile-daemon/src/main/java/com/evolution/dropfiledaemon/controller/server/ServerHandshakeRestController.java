@@ -24,9 +24,9 @@ public class ServerHandshakeRestController {
 
     public static final String HANDSHAKE_ENDPOINT = "/s/h";
 
-    public static final String HANDSHAKE_SESSION_ENDPOINT = "/s/h/s";
+    public static final String HANDSHAKE_SESSION_ENDPOINT = HANDSHAKE_ENDPOINT  + "/s";
 
-    public static final String HANDSHAKE_READINESS_ENDPOINT = "/s/h/r";
+    public static final String HANDSHAKE_READINESS_ENDPOINT = HANDSHAKE_ENDPOINT + "/r";
 
     private final HandshakeFacade handshakeFacade;
 
