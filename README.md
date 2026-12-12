@@ -1,74 +1,59 @@
 ![CI Build](https://github.com/inf4nt/DropFile/actions/workflows/ci-cd.yml/badge.svg)
 
 # DropFile
-- DropFile is a high-performance, secure peer-to-peer (P2P) file sharing system designed 
-to run over untrusted networks without the operational overhead of managing 
-external SSL/TLS certificates (HTTPS). By implementing a robust, native cryptographic 
-tunnel directly at the application layer, DropFile guarantees absolute confidentiality and 
-integrity for your transfers, even when routing over plain, unencrypted HTTP channels.
 
-# ⚡ Ultra-Low Resource Footprint
+DropFile is a peer-to-peer file sharing tool made of a background daemon (`dropfd`) and a command-line client (`dropf`).
+Two daemons talk to each other over plain HTTP. Instead of relying on HTTPS and certificates,
+they establish trust with a one-time access key and then encrypt all peer traffic inside their own
+application-layer tunnel (X25519 key agreement, HKDF-SHA256, ChaCha20-Poly1305).
 
-- DropFile is built to be incredibly lightweight and non-intrusive.
-- It doesn't waste CPU cycles on heavy background runtimes or bloatware.
-
-* **Default Resource Profile:**
-    * **CPU:** 1 vCPU (Runs perfectly on a single core)
-    * **RAM:** 256 MB (Optimized memory footprint with aggressive garbage collection tuning)
-* **Zero-Load Idle:** When no transfers are active, the Daemon goes into a deep-sleep polling state, consuming **~0% CPU** and minimal memory.
-
-# 🚀 Performance & Tunnel Benchmarks
-
-The transport tunnel is highly optimized to maximize throughput while keeping resource consumption at a minimum.
-
-#### Network Efficiency via Gzip Compression
-To maximize network efficiency and payload density,
-the tunnel automatically applies **Gzip (GZ) compression** on the sending 
-Daemon side before encrypting the data. The receiving Daemon then decompresses the payload on the fly.
-This significantly reduces the actual byte size transmitted over the wire,
-especially when transferring compressible files (text, databases, uncompressed logs).
-
-#### Speed & Resource Scaling
-Our benchmarks show how the transfer speed scales depending on the allocated 
-system resources (tested over a local loopback `127.0.0.1` interface):
-
-* **Default Config (1 vCPU / 256MB RAM):** Delivers a maximum throughput of **~120 MB/s** (approx. 960 Mbps).
-* **Performance Config (Increased CPU & RAM):** Scalable up to **~700 MB/s** (approx. 5.6 Gbps) on capable hardware.
-
-> 💡 **The Reality of Network Bottlenecks**
+> ⚠️ **Status of the security design**
 >
-> While scaling the application resources to reach 700 MB/s looks impressive, **doing so is practically unnecessary in 99% of real-world scenarios**.
->
-> The 120 MB/s baseline was measured on a local loopback interface. In actual WAN, LAN, or internet environments, your transfer speed will almost always be capped by physical network bandwidth, routing latency, and packet loss—not the CPU or RAM of the Daemon. The default 120 MB/s limit is already high enough to completely saturate a Gigabit internet connection. Therefore, keeping the default lightweight footprint is the most optimal approach.
+> The tunnel is built from standard, well-studied primitives, but the protocol that combines them is DropFile's own
+> and **has not been independently audited**. Treat it accordingly: it is designed to protect transfers on untrusted
+> networks, but it does not carry the assurance of TLS or WireGuard. See [Security model and limitations](#security-model-and-limitations).
 
 # Key Features
-- True End-to-End Encryption (E2E): Powered by the state-of-the-art ChaCha20-Poly1305 authenticated encryption algorithm (AEAD).
-- Transport Independence: Zero reliance on HTTPS. The cryptographic tunnel natively handles transport security over standard HTTP.
-- Dynamic Identity Management: Ephemeral session keys (Diffie-Hellman) combined with persistent, connection-specific authentication keys (RSA).
-- Secure Host Isolation: Clean separation between the background service (Daemon) and the command-line interface (CLI) using a self-rotating, local-only token mechanism.
+- **Encrypted peer tunnel:** every daemon-to-daemon operation is encrypted and authenticated with ChaCha20-Poly1305 (AEAD), with separate keys per direction.
+- **No certificates to manage:** works over plain HTTP, so it can run on a LAN, behind a reverse proxy, or through a Cloudflare Tunnel without setting up a PKI.
+- **Forward-secret sessions:** each session derives fresh keys from an ephemeral X25519 exchange. Session keys live only in memory.
+- **Per-peer identities:** a separate RSA-2048 key pair is created for each pair of peers, so reconnecting after a restart needs no secret.
+- **Quickshare:** share a file with any device (phone, TV, browser) through a short-lived link and QR code, optionally inside an AES-256 encrypted ZIP.
+- **LAN discovery:** daemons announce themselves over multicast so you can find peers on the local network.
+- **Small footprint:** the launchers default to 1 CPU and a 256 MB heap for the daemon, and the daemon shuts itself down after a period of inactivity.
 
 # System Topology
-- DropFile splits responsibilities between a localized controller (`CLI`) and a persistent network worker (`Daemon`). 
-- The network communication between daemons is fully encrypted, while the control plane is strictly bound to the local loopback interface.
+- DropFile splits responsibilities between a command-line client (`CLI`) and a long-running network worker (`Daemon`).
+- The CLI controls its own daemon through the control plane (`/api/*`). Daemons talk to each other through the peer plane (handshake and tunnel endpoints).
+- Both planes are served on the same port (`18181` by default).
+
 <img src="./assets/cli-daemon-tunnel-daemon.png" alt="Schema">
 
 # Daemon-to-Daemon Cryptographic Tunnel
-The core strength of DropFile is its ability to route high-volume file transfers over unencrypted networks (like standard HTTP)
-without exposing data to eavesdropping or tampering.
-- No HTTPS Required: Standard HTTPS relies on a centralized PKI (Public Key Infrastructure) and Certificate Authorities.
-DropFile bypasses this dependency entirely. By encrypting payloads directly with ChaCha20-Poly1305 at the application layer,
-intermediate routers see only binary cryptographic noise.
-- Why ChaCha20-Poly1305? It is a modern Authenticated Encryption with Associated Data (AEAD) algorithm.
-It provides both confidentiality (ChaCha20) and tamper-proof integrity verification (Poly1305) in a single pass.
-It is exceptionally fast in software implementations, making it ideal for high-throughput file-sharing.
-- The Public Tunnel: All encrypted payloads are sent via a single, public endpoint: `POST /s/t`.
+- **No HTTPS required:** payloads are encrypted at the application layer, so an observer on the network sees ciphertext
+  plus some metadata (see [limitations](#security-model-and-limitations)).
+- **Why ChaCha20-Poly1305?** It is a modern AEAD cipher that provides confidentiality and integrity in one pass and is fast in software.
+- **Single tunnel endpoint:** all peer operations (listing shares, downloading chunks, ping, …) are commands sent through `POST /s/t`.
+  The receiving daemon checks the session, decrypts the request, rejects replays, and dispatches the command by name.
+- **Optional compression:** the requesting daemon can ask for the response to be gzip-compressed before it is encrypted
+  (`dropfile.daemon.tunnel.client.compress.enabled`, on by default, compression level 1).
+  This helps with compressible files such as text, logs, or uncompressed databases.
 
 # Handshake Protocol & Trust Establishment
 
-Before any file transfer can begin, both Daemons must establish trust and derive shared cryptographic secrets. This process is fully containerized inside the `HandshakeRequestDTO` and occurs across the `/s/h` and `/s/h/s` endpoints.
+Before any file transfer, the two daemons establish trust and derive session keys. The peer plane exposes:
 
-#### Scenario A: Initial Bootstrapping (Using Out-of-Band Secret)
-This flow occurs during the very first connection. It establishes a secure channel using a manually shared temporary password (OOB Secret).
+| Endpoint     | Purpose                                                   |
+|--------------|-----------------------------------------------------------|
+| `POST /s/h`  | First handshake, authenticated with a one-time access key |
+| `POST /s/h/s`| Session renewal between already-trusted peers             |
+| `POST /s/h/r`| Readiness check between already-trusted peers             |
+| `POST /s/t`  | Encrypted tunnel                                          |
+| `GET /s/qs/{id}` | Quickshare download (no handshake)                    |
+
+#### Scenario A: First connection (one-time access key)
+The receiving side generates an access key with `dropf connections access generate`. The key is single-use and expires after **10 minutes**.
+The connecting side sends a request encrypted with a key derived from the access key, signed with its new RSA key, and carrying its ephemeral X25519 public key:
 
 ```java
 public record HandshakeRequestDTO(String accessKeyId,
@@ -77,137 +62,143 @@ public record HandshakeRequestDTO(String accessKeyId,
                                   byte[] signature) {
 
     public record Payload(UUID requestId,
+                          byte[] clientSalt,
                           byte[] publicKeyRSA,
                           byte[] publicKeyDH,
                           long timestamp) {
-
     }
 }
 ```
+The receiving side answers with its own RSA and X25519 public keys. Both sides then derive the tunnel keys
+with HKDF-SHA256 from the X25519 shared secret, salted with both sides' random salts.
 <img src="./assets/handshake.png" alt="Schema">
 
-#### Scenario B: Initial Bootstrapping (Using Out-of-Band Secret)
-Once trust is established and RSA keys are saved, the manual OOB secret is no longer required.
-When either daemon restarts or a session expires, they perform a password-less handshake via /s/h/s.
+#### Scenario B: Reconnecting (no secret needed)
+Once trust is established and the RSA keys are saved, the access key is no longer needed.
+When a daemon restarts or a session expires, the peers run a signed handshake via `/s/h/s`: both sides sign their messages with the
+per-peer RSA keys and exchange fresh X25519 keys, which gives new session keys.
 <img src="./assets/session.png" alt="Schema">
 
 # Cryptographic Lifecycle
-- The Pre-Shared Secret (Bootstrap): To initiate the first-ever connection, you must manually share a temporary,
-out-of-band secret (e.g., via a secure chat or QR code). This secret is used to encrypt the initial `/s/h` payload.
-- Diffie-Hellman (Session Keys): During the handshake, a Diffie-Hellman (DH) exchange occurs.
-- The resulting symmetric keys are used to encrypt the current session's traffic. These keys are ephemeral, reside strictly in volatile RAM,
-and are destroyed when either daemon restarts.
-RSA Keys (Long-Term Identity): To avoid entering the manual secret every time,
-a unique RSA Key Pair is generated per unique connection pair (e.g., the key pair for `A <-> B` is completely different from `B <-> C`).
-- Zero-Secret Reconnection: Long-term RSA keys are saved locally on each host in an encrypted file at `conf/.trustin.bin`.
-Upon a daemon restart, the initiators can safely reconnect to trusted peers without requiring the original manual secret.
-The system performs a mutual RSA signature challenge to verify identities and negotiates a fresh ephemeral DH session key.
+- **Access key (bootstrap):** a random 60-bit key in the form `xxxx-xxxx-xxxx`. Share it with the other person out of band (chat, in person).
+  It is held only in memory, works once, and expires after 10 minutes.
+- **Session keys (X25519):** derived during each handshake, kept only in RAM, and lost when either daemon stops.
+- **RSA keys (long-term identity):** one RSA-2048 key pair per pair of peers (the keys for `A <-> B` differ from those for `A <-> C`).
+  They are stored encrypted in `conf/.trustin.bin` (peers that connected to you) and `conf/.trustout.bin` (peers you connected to).
+- **Replay protection:** handshake and tunnel requests carry a request id and timestamp. Requests older than 30 seconds,
+  too far in the future, or already seen are rejected.
 
-# CLI-to-Daemon Local Control Plane
-To control the daemon, users interact with the lightweight `CLI` client. Since both components normally reside on the same physical host,
-their authentication and transport model is optimized for local loopback efficiency.
+# CLI-to-Daemon Control Plane
+- **Daemon token:** the management API (`/api/*`) requires a Bearer token. The daemon generates a new token on every start
+  and writes it, encrypted, to `conf/.daemon.bin`. Requests without a valid token get `404`.
+- **Automatic CLI authentication:** the CLI reads and decrypts `conf/.daemon.bin` and adds the token to its requests, so no login is needed.
+  This is why the CLI and the daemon must share the same `conf/` directory.
+- **Network exposure:** the daemon listens on **all network interfaces** by default, because peers must reach the peer plane on the same port.
+  This means `/api/*` is reachable from the network too, protected only by the token. When the CLI runs on the same machine,
+  it connects to `127.0.0.1` and the token never leaves the host.
+- **Remote CLI:** if you run the CLI on another machine, the token travels over plain HTTP. Put the daemon behind an HTTPS reverse proxy
+  or a VPN such as WireGuard in that case.
 
-# Security Considerations
-- The Daemon Token: The Daemon controls its management API (`/api/*`) using standard Bearer Token authentication.
-To prevent static token reuse vulnerabilities,
-the Daemon regenerates this token on every single startup and writes it in an encrypted state to `DropFile/conf/.daemon.bin`.
-- CLI Automatic Authentication: When you run a CLI command, the CLI dynamically reads `conf/.daemon.bin`,
-decrypts the token, and automatically appends it to the HTTP headers. No manual login is required.
-- Loopback Transport Safety: Because the CLI and the Daemon reside on the same computer,
-this control traffic travels strictly over the local loopback interface (`127.0.0.1`).
-Even though this local traffic is unencrypted, it never exits the physical machine, meaning it cannot be intercepted by network sniffers.
-- Multi-Host CLI Scaling: If your infrastructure requires running the CLI on a different machine than the Daemon,
-the `/api/*` endpoints can be exposed remotely. However, because local loopback guarantees are lost,
-you must wrap the remote `/api/*` endpoints in an external secure layer (e.g., HTTPS reverse proxy or wireguard tunnel) to prevent credential sniffing.
 <img src="./assets/cli-daemon.png" alt="Schema">
+
+# Security model and limitations
+
+What DropFile is designed to protect against:
+- Passive eavesdropping on peer traffic (file contents and commands are encrypted).
+- Tampering with peer traffic (AEAD authentication, signed handshakes).
+- Replaying captured requests.
+- Reading past sessions after a long-term key leaks (session keys are ephemeral).
+
+What it does **not** protect against, or protects only partly:
+- **Unaudited protocol:** the protocol has not been reviewed by a third party. Bugs in the design or implementation are possible.
+- **Metadata:** an observer can see IP addresses, endpoint paths, the access-key id, peer fingerprints, timing, and approximate transfer sizes.
+- **A weak or leaked access key:** whoever gets the access key within its 10-minute lifetime can pair with your daemon.
+  The access-key id sent in the first request is the SHA-256 hash of the key, so share keys only through a trusted channel and use them promptly.
+- **Local access to the `conf/` directory:** the files in `conf/` are encrypted with a key derived from `conf/.installation.json`,
+  which is stored in the same directory. This prevents casual reading but is **not** protection against someone who can read the folder.
+  Protect it with normal file permissions or disk encryption.
+- **Quickshare without `--secure`:** files shared with `--secure false` travel as plain HTTP.
 
 # Technical Specifications
 
-| Parameter            | Selected Standard / Technology                                                                      |
-|----------------------|-----------------------------------------------------------------------------------------------------|
-| Symmetric Encryption | ChaCha20-Poly1305 (AEAD)                                                                            |
-| Asymmetric Identit   | RSA (Connection-specific, persistent)                                                               |
-| Key Agreement        | Diffie-Hellman (DH) (Session-specific, ephemeral)                                                   |
-| Local Store Path     | `conf/.trustin.bin` `conf/.trustout.bin` (Peer Trust Store), `conf/.daemon.bin` (Local Token Store) |
-| Control Plane Auth   | Cryptographically rotated Bearer                                                                    |
+| Parameter            | Standard / Technology                                                                 |
+|----------------------|---------------------------------------------------------------------------------------|
+| Symmetric encryption | ChaCha20-Poly1305 (AEAD), random 96-bit nonces                                        |
+| Key derivation       | HKDF-SHA256 (RFC 5869), separate client→server and server→client keys                  |
+| Key agreement        | X25519 (ephemeral, per session)                                                       |
+| Identity             | RSA-2048 with SHA256withRSA signatures (one key pair per pair of peers, persistent)    |
+| Access key           | 12 Crockford base32 characters (60 bits), single use, 10-minute lifetime               |
+| Quickshare archive   | ZIP with AES-256 encryption (zip4j)                                                   |
+| Local files          | `conf/.trustin.bin`, `conf/.trustout.bin` (peer trust), `conf/.daemon.bin` (token and node keys), encrypted with ChaCha20-Poly1305 |
+| Control plane auth   | Bearer token, regenerated on every daemon start                                       |
 
+# Performance
+
+The author measured the following throughput over the loopback interface (`127.0.0.1`).
+Treat these numbers as indicative only. They depend heavily on hardware, file type, and compression.
+
+* **Default launcher settings (1 CPU, 256 MB heap):** about **120 MB/s**.
+* **More CPU and memory:** up to about **700 MB/s** on capable hardware.
+
+On a real LAN or the internet, network bandwidth and latency are usually the bottleneck, so the default settings are enough for most uses.
+The daemon's resources can be changed with environment variables read by the launchers:
+
+| Variable                     | Default | Applies to |
+|------------------------------|---------|------------|
+| `DROPFILE_DAEMON_CPU_COUNT`  | `1`     | daemon     |
+| `DROPFILE_DAEMON_RAM_MB_XMX` | `256`   | daemon     |
+| `DROPFILE_DAEMON_RAM_MB_XMS` | `64`    | daemon     |
+| `DROPFILE_CLI_CPU_COUNT`     | `1`     | CLI        |
+| `DROPFILE_CLI_RAM_MB_XMX`    | `128`   | CLI        |
+| `DROPFILE_CLI_RAM_MB_XMS`    | `64`    | CLI        |
+
+**Idle shutdown:** when the daemon has had no activity for 30 minutes, it shuts itself down.
+Change this with `dropfile.daemon.idle.shutdown-timeout` (`0` disables it). In-memory state, such as session keys,
+access keys, and quickshare links, is lost when the daemon stops.
 
 # Installation
-```
-There are 4 versions: x64 windows, macos, linux and portable version.
-1. The portable version has no runtime and 
-requires installed java 25 or higher on the host machine.
-2. X64 versions include runtime and can go without any preparation
-```
+
+Prebuilt archives are published on the [`nightly` release](https://github.com/inf4nt/DropFile/releases/tag/nightly):
+
+| Archive                         | Contents                                         |
+|---------------------------------|--------------------------------------------------|
+| `dropfile-windows-x64.tar.gz`   | Application with a bundled Java runtime          |
+| `dropfile-linux-x64.tar.gz`     | Application with a bundled Java runtime          |
+| `dropfile-macos-x64.tar.gz`     | Application with a bundled Java runtime          |
+| `dropfile-portable.tar.gz`      | Application only, requires Java 25 or newer      |
+
+Each archive unpacks into a `dropfile/` folder with `bin/`, `conf/`, `downloads/`, `jars/`, `logs/` and, except for the portable build, `runtime/`.
 
 # Support
-The application can run on any platform where Java 25 or higher exists.
-Tested on: Windows 11-10 x64, WSL2, DebianX64, MacosX64, Termux(Android)
+The application runs on any platform with Java 25 or newer.
+Tested on: Windows 10/11 x64, WSL2, Debian x64, macOS x64, Termux (Android).
 
 ##### Windows
-Add DROPFILE_HOME env var and update the PATH. See Linux/MacOS
+1. Unpack the archive, for example to `C:\dropfile` (`tar -xzf dropfile-windows-x64.tar.gz`).
+2. Add a `DROPFILE_HOME` environment variable pointing to that folder, and add `%DROPFILE_HOME%\bin` to `PATH`.
+3. Open a new terminal and run `dropf`.
 
-##### Linux/MacOS
-The executable files ``/bin/dropf and /bin/dropfd`` may ask the permissions to execute
-1. Unzip project ``/home/user/dropfile-linux``
-2. ``tar -xzvf dropfile-linux.tar``
-3. There are three ways how to work with the application: Add environment variable, symlink, execute executable script from the bin directory
-4. Environment variable. Add env var and update the path. The process is similar to maven
+##### Linux/macOS
+1. Unpack the archive into your home directory:
+```
+$ tar -xzf dropfile-linux-x64.tar.gz -C $HOME
+```
+2. Make `dropf` available in one of these ways. The files in `bin/` may need execute permission (`chmod +x`).
 ```
 #1 Environment variable
-export DROPFILE_HOME=$HOME/dropfile-linux
+export DROPFILE_HOME=$HOME/dropfile
 export PATH=$PATH:$DROPFILE_HOME/bin
 ```
 ```
 #2 Symlink
-Create symlink to ~/.local/bin
-$ ln -sf "$HOME/dropfile-linux/bin/dropf" "$HOME/.local/bin/dropf"
+$ ln -sf "$HOME/dropfile/bin/dropf" "$HOME/.local/bin/dropf"
 ```
 ```
 #3 Direct execution
-$ ./dropfile/bin/dropf
+$ ~/dropfile/bin/dropf
 ```
-5. Go to the command line ``$ dropf``
+3. Run `dropf`. Without arguments it prints system information, the CLI configuration, and the list of commands:
 ```
-░███████
-░██   ░██
-░██    ░██ ░██░████  ░███████  ░████████
-░██    ░██ ░███     ░██    ░██ ░██    ░██
-░██    ░██ ░██      ░██    ░██ ░██    ░██
-░██   ░██  ░██      ░██    ░██ ░███   ░██
-░███████   ░██       ░███████  ░██░█████
-                               ░██
-                               ░██
-
-░██████████░██░██
-░██           ░██
-░██        ░██░██  ░███████
-░█████████ ░██░██ ░██    ░██
-░██        ░██░██ ░█████████
-░██        ░██░██ ░██
-░██        ░██░██  ░███████
-
-{
-  "java.version" : "25.0.3",
-  "java.vendor" : "Eclipse Adoptium",
-  "java.home" : "C:\\dropfile\\runtime",
-  "os.name" : "Windows 11",
-  "os.arch" : "amd64",
-  "SystemInfoProvider.PROCESS_ID" : "774be1c1-2af2-4ab6-8202-7448f26303b3",
-  "Runtime.getRuntime().availableProcessors()" : "1",
-  "ManagementFactory.getMemoryMXBean().getHeapMemoryUsage()" : "init = 67108864(65536K) used = 20675488(20190K) committed = 64880640(63360K) max = 129761280(126720K)",
-  "ManagementFactory.getMemoryMXBean().getNonHeapMemoryUsage()" : "init = 7667712(7488K) used = 13721928(13400K) committed = 16842752(16448K) max = -1(-1K)",
-  "Runtime.getRuntime().maxMemory()" : "129761280 bytes (123.75MB)",
-  "Runtime.getRuntime().totalMemory()" : "64880640 bytes (61.88MB)",
-  "Runtime.getRuntime().freeMemory()" : "44073000 bytes (42.03MB)"
-}
-{
-  "userDir" : "file:///C:/Users/home/",
-  "daemonSecretsDirectory" : "file:///C:/dropfile/conf/",
-  "daemonInstallationSeedDirectory" : "file:///C:/dropfile/conf/",
-  "daemonHost" : "127.0.0.1",
-  "daemonPort" : 18181
-}
 Usage: dropf [-hV] [--ignore-error] [--list] [--live] [--stacktrace] [--table]
              [COMMAND]
   -h, --help           Show this help message and exit.
@@ -222,20 +213,27 @@ Commands:
   connections, c  Connections commands
   daemon, d       Daemon commands
   quickshare, q   Quickshare commands
+  status          Daemon status
+  start           Daemon start
+  shutdown        Daemon shutdown
 ```
-# Termux(Android)
-The Termux installation requires java-25 or higher on the host(termux) machine.
-Build the portable version
-1. use ``$ ./full-install.sh`` which installs java-25
-2. use ``$ ./nano-install.sh`` in case you already have java-25
-3. Finally, you will get symlink ``$ dropf``
+
+# Termux (Android)
+Termux uses the portable build and needs Java 25 or newer. In the unpacked portable archive:
+1. Run `./installer/termux/full-install.sh` to install Java 25 and set up the `dropf` command.
+2. Or run `./installer/termux/nano-install.sh` if Java 25 is already installed.
+
+Both scripts create a `dropf` symlink in `~/.local/bin`. On regular Linux with Java already installed,
+use `./installer/linux/nano-install.sh`.
 
 # Examples
-First of all it's necessary to start its daemon
+Start the daemon first:
 ```
 $ dropf daemon start
 $ dropf daemon status
 ```
+`dropf start`, `dropf status` and `dropf shutdown` are shortcuts for the same commands.
+
 #### Daemon commands
 ```
 Usage: dropf daemon [-h] [COMMAND]
@@ -262,180 +260,199 @@ Commands:
   disconnect           Disconnect trusted-out connection
   revoke               Drop trusted-in connection
   access, a            Access keys command
-  reconnect            Reconnect to the current connection and rotate session
-                         keys
+  reconnect            Reconnect to the current fingerprint connection or a
+                         specified fingerprint
   browse, b            Browse operations
+  discovery            Discovery peers commands
   share, s             Share commands
   download, d          Download commands
   traffic              Retrieve connection traffic
+  ping                 Perform ping to the current connection
 ```
-Generate access token, and use the access key via connect command
 
+#### Connecting two daemons
+On the machine you want to connect **to**, generate an access key. The output also lists ready-to-run `connect` commands for the machine's addresses:
 ```
 $ dropf connections access generate
 
 {
-  "id" : "b451ef733318a553",
-  "key" : "OVVac3h0eHU5Rzl1MUh5cQ",
+  "id" : "3f9c1e…",
+  "key" : "k7m2-9xqa-4h1d",
+  "ttlMillis" : 600000,
+  "expiredAt" : "2026-03-29 10:49:29",
+  "commands" : [ "dropf connections connect 192.168.1.5:18181 --secret k7m2-9xqa-4h1d" ],
   "created" : "2026-03-29 10:39:29"
 }
-
-$ dropf connections connect 192.168.1.5:18181 OVVac3h0eHU5Rzl1MUh5cQ
 ```
+On the other machine, connect with that key within 10 minutes:
+```
+$ dropf connections connect 192.168.1.5:18181 --secret k7m2-9xqa-4h1d
+```
+Later connections to a trusted peer need no key:
+```
+$ dropf connections connect 192.168.1.5:18181 --fingerprint <fingerprint>
+$ dropf connections reconnect
+```
+Peers on the same LAN can be listed with `dropf connections discovery ls`.
 
-# 🌐 Public Internet Routing (NAT Traversal via Cloudflare Tunnel)
+#### Sharing and downloading
+On the sharing side, add a file. On the connected side, browse the peer's files and download one:
+```
+$ dropf connections share add /home/user/report.pdf
+$ dropf connections browse ls
+$ dropf connections browse get <file-id>
+$ dropf connections download ls
+```
+Downloaded files are saved to `dropfile/downloads/`.
 
-Since DropFile is a peer-to-peer (P2P) application, establishing a direct connection between two daemons behind "double NAT" or firewalls (without public IP addresses) can be challenging.
+# 🌐 Public Internet Routing (Cloudflare Tunnel)
 
-While you could manually set up port forwarding on your router, a much safer, simpler, and enterprise-grade alternative is to route your traffic through a **free Cloudflare Tunnel (cloudflared)**.
+Two daemons behind NAT or firewalls usually cannot reach each other directly. Instead of forwarding ports on your router,
+you can expose your daemon through a free **Cloudflare Tunnel (cloudflared)**.
 <img src="./assets/daemon-public-tunnel-daemon.png" alt="Schema">
-Why this is 100% Secure
-Even though Cloudflare acts as a proxy intermediary (routing traffic from Daemon A ➔ Cloudflare ➔ Daemon B),
-Cloudflare cannot read or inspect your files.
 
-#### How to Set It Up
-Expose your Local Daemon:
-Start a Cloudflare Tunnel on your host machine and point it to your local DropFile Daemon port (by default, 127.0.0.1:18181):
+**What Cloudflare can and cannot see:** peer traffic is encrypted by DropFile before it leaves your machine, so Cloudflare cannot
+read file contents or commands. It can see metadata such as endpoint paths, timing, and sizes.
+Quickshare downloads are different: they do not use the tunnel. With `--secure true` the file is an AES-256 encrypted ZIP;
+with `--secure false` Cloudflare can read the file.
+
+#### How to set it up
+1. Start a Cloudflare Tunnel that points to your daemon's port (by default `18181`):
 ```
 $ cloudflared tunnel --url http://localhost:18181
 ```
-Cloudflare will generate a public domain for you, for example: https://your-custom-tunnel.trycloudflare.com.
-- Configure DropFile to Use the Public URL:
-  To make sure the CLI generates correct QR codes and connection links using your new public domain instead of your local IP address, you need to set the external-host parameter.
+Cloudflare prints a public address, for example `https://your-custom-tunnel.trycloudflare.com`.
 
-Open your configuration file located at:
-dropfile/conf/dropfile-daemon.application.properties
-
-And define your public tunnel URL, and restart(shutdown, start) the daemon:
+2. Tell DropFile its public address so access-key commands and quickshare links use it. Edit
+`dropfile/conf/dropfile-daemon.application.properties`:
 ```
-# The priority host address used for public handshakes and QR Code generation
 dropfile.daemon.external-host=https://your-custom-tunnel.trycloudflare.com
 ```
-- Enjoy Seamless Sharing:
-Now, when you run dropfile quickshare add or request connection details, the Daemon will automatically prioritize your external-host URL.
-The generated QR Code and connection links will point directly to your secure public Cloudflare Tunnel,
-allowing anyone on the global internet to securely connect to your local Daemon.
+3. Restart the daemon (`dropf shutdown`, then `dropf start`).
 
-Because DropFile implements true End-to-End (E2E) Encryption at the application layer using ChaCha20-Poly1305, the payload is fully encrypted before it leaves your machine. To Cloudflare's servers, your data looks like completely unreadable, randomized binary noise.
+From now on, `dropf connections access generate` and `dropf quickshare add` include links based on the external address.
 
 # 📱 Quickshare (Ad-Hoc File Sharing)
 
-Sometimes, establishing a full-blown P2P cryptographic tunnel with handshakes and long-term RSA keys is overkill. If you just need to quickly beam a photo to your smartphone, share a PDF with a colleague on the same Wi-Fi, or grab a log file from a remote server, **Quickshare** is the perfect tool.
+Quickshare shares a file or folder with any device through a download link, without a handshake or a DropFile installation on the receiving side.
+It is useful for sending a photo to your phone, a PDF to a colleague on the same Wi-Fi, or grabbing a log file from a server.
 
-Instead of registering permanent peers, Quickshare temporarily exposes an ad-hoc download endpoint on your Daemon, complete with auto-generated security wrappers, single-use self-destruction, and CLI-rendered QR codes for seamless mobile scanning.
-
-#### How It Works
-
-When you share a file, the local CLI talks to your Daemon to spin up a temporary route. If your host machine has an active network interface, the CLI will automatically render a **QR Code directly in your terminal** for instant wireless sharing.
+When you add a file, the daemon creates a temporary link (`/s/qs/{id}`), and the CLI prints a QR code in the terminal.
 
 ```text
   [ Host Machine ]                                       [ Receiver Device ]
   ┌────────────────────────┐                             ┌─────────────────┐
-  │  dropfile quickshare   │                             │  Camera App     │
-  │     (Spins up temporary│ ─── Renders QR Code ──────> │  (Scans QR)     │
-  │      HTTP endpoint)    │                             └────────┬────────┘
+  │  dropf quickshare add  │                             │  Camera App     │
+  │   (creates temporary   │ ─── Renders QR Code ──────> │  (Scans QR)     │
+  │    download link)      │                             └────────┬────────┘
   └───────────┬────────────┘                                      │
               │                                                   ▼
               └═══════════════ Downloads secure-XXX.zip ══════════╝
-                              (Decrypted with shown password)
+                              (Opened with the shown password)
 ```
-By default, Quickshare operates under strict security assumptions to protect your data even over unencrypted LAN/HTTP channels:
-- Double-Archived Security: The file is packed inside a double-nested archive (secure-XXX.zip).
-- Auto-Generated Passwords: The inner archive is encrypted with a strong, random password printed in your terminal next to the QR code.
-- Single-Use Ephemerality: The download link is strictly single-use. The moment the file is fully downloaded, the Daemon destroys the route and wipes the temporary archives from disk.
 
-#### Default Secure Share (Single-use, Encrypted, Auto-password)
-   Ideal for sharing sensitive files securely over untrusted local networks
+Defaults:
+- **Encrypted archive:** the file is streamed as `secure-<id>.zip`, an AES-256 encrypted ZIP that contains an inner ZIP with your file.
+  The archive is built on the fly, so no temporary file is written to disk.
+- **Generated password:** a random 16-character password is shown next to the QR code.
+- **Single use:** the link stops working as soon as a download starts.
+- **Short lifetime:** every link, single-use or not, expires **10 minutes** after it is created. Links are kept in memory, so they also disappear when the daemon stops.
+
+Keep in mind that the link itself travels over plain HTTP unless you use HTTPS (for example through a Cloudflare Tunnel).
+The ZIP password protects the contents; it should be sent through a different channel than the link.
+
+#### Default secure share
 ```
-$ dropf quickshare add C:\\cat_photo.img
+$ dropf quickshare add C:\cat_photo.jpg
 ```
 ```
 {
-    "id" : "fc35c9ba35",
-    "alias" : null,
-    "resourcePath" : "C:\\cat_photo.img",
+    "id" : "f3k9x2m7q1ab",
+    "resourcePath" : "C:\\cat_photo.jpg",
+    "resourceRealPath" : "C:\\cat_photo.jpg",
     "size" : "715B",
     "secret" : "i7vVW3_4kB5R03Ge",
-    "relative" : "p/qs/fc35c9ba35",
-    "external" : [ ],
-    "wireless" : [ "http://192.168.1.10:18181/p/qs/fc35c9ba35" ],
-    "ethernet" : [ "http://187.40.140.10:18181/p/qs/fc35c9ba35" ],
+    "relative" : "/s/qs/f3k9x2m7q1ab",
+    "external" : null,
+    "wireless" : [ "http://192.168.1.10:18181/s/qs/f3k9x2m7q1ab" ],
+    "ethernet" : [ ],
+    "directory" : false,
     "secure" : true,
     "singleUse" : true,
     "expired" : false,
-    "updated" : "2021-01-01 01:34:19",
-    "created" : "2021-01-01 01:34:19"
+    "ttlMillis" : 600000,
+    "expiredAt" : "2026-01-01 01:44:19",
+    "updated" : "2026-01-01 01:34:19",
+    "created" : "2026-01-01 01:34:19"
 }
 
 Connection type WIRELESS
-Scan this QR code to download: URL http://192.168.1.10:18181/p/qs/fc35c9ba35
+Scan this QR code to download: URL http://192.168.1.10:18181/s/qs/f3k9x2m7q1ab
 ```
 <img src="./assets/qrcode_to_google.png"  width="400" alt="Schema">
 
-#### Raw Transfer (As-Is, No Encryption)
-Use this when sharing non-sensitive files,
-or when downloading to a device that cannot easily extract ZIP files (like some smart TVs or embedded devices).
+#### Raw transfer (no encryption)
+For non-sensitive files, or for devices that cannot open encrypted ZIP files (some smart TVs or embedded devices):
 ```
-$ dropf quickshare add C:\\cat_photo.img --secure false
+$ dropf quickshare add C:\cat_photo.jpg --secure false
 ```
-- What happens: The file is exposed directly over HTTP "as is" (raw). No ZIP creation, no compression, and no password required.
+The file is served as is over HTTP, with no password. Compressible files are sent gzip-compressed (`Content-Encoding: gzip`), and folders are sent as a regular ZIP.
 
-#### Persistent Multi-Use Sharing
-Perfect when you need to share a file with multiple people at once (e.g., during a team meeting) or download it onto several devices.
+#### Multi-use link
+To let several people or devices download the same file:
 ```
-$ dropf quickshare add C:\\cat_photo.img --single-use false
+$ dropf quickshare add C:\cat_photo.jpg --single-use false
 ```
-- What happens: The link remains active indefinitely.
-The Daemon will keep serving the file until you manually delete the share or stop the Daemon.
+The link can be used any number of times until it expires (10 minutes) or you remove it with `dropf quickshare rm <id>`.
 
-#### Custom Passphrase
-If you want to use a memorable password instead of a randomly generated string.
+#### Custom password
 ```
-$ dropf quickshare add C:\\cat_photo.img --secret 1234
+$ dropf quickshare add C:\cat_photo.jpg --secret my-passphrase
 ```
-- What happens: The file is packed into a standard secure archive (secure.zip) encrypted with the custom password you provided (e.g., 1234).
+The archive is encrypted with your password instead of a generated one. Choose a long passphrase: ZIP passwords can be attacked offline once someone has the file.
 
-# 💾 Backup, Recovery & Local Security Model
+Other commands: `dropf quickshare ls`, `dropf quickshare show <id> --qrcode`, `dropf quickshare rm-all`.
 
-DropFile is designed to be **100% portable and self-contained**. There are no complex installers, background system services, or registry keys.
+# 💾 Backup and Recovery
 
-#### How to Backup & Restore
+DropFile is portable and self-contained. It does not install system services or registry keys, and everything lives in the `dropfile/` folder.
 
-To back up your entire DropFile setup (including your configuration, binary files, downloaded data, identity, and trust stores), you only need to copy one folder:
+* **Back up:** copy the whole `dropfile/` folder (it contains `conf/`, `bin/`, `downloads/`, and so on).
+* **Restore:** copy the folder to any machine and run it. Your trusted peers and settings are kept.
 
-* **To Backup:** Copy the entire `dropfile` root directory (containing `conf/`, `bin/`, `downloads/`, etc.) to a safe place—like a USB flash drive, external hard drive, or private cloud.
-* **To Restore:** Paste the copied folder onto any machine and run the executable. It will work instantly with all your settings intact.
+#### What is in `conf/`
 
-#### Under the Hood: How Configuration Encryption Works
+| File                                    | Contents                                         | Encrypted |
+|-----------------------------------------|--------------------------------------------------|-----------|
+| `.installation.json`                    | Installation seed used to derive the file key    | No        |
+| `.daemon.bin`                           | Daemon token and node keys                       | Yes       |
+| `.trustin.bin`, `.trustout.bin`         | Keys of trusted peers                            | Yes       |
+| `share.entries.json`, `download.entries.json` | Shared files and download history          | No        |
+| `dropfile-daemon.application.properties`, `dropfile-cli.application.properties` | Configuration | No |
 
-Inside your `dropfile` folder, there is a `conf/` directory containing sensitive runtime files, such as `.daemon.bin` (your local CLI token), `.trustin.bin` (keys of trusted peers), and `trustout.bin` (your outgoing trust keys).
+The encrypted files can only be read together with `.installation.json`. That also means **a backup of `conf/` contains everything
+needed to impersonate your daemon to its peers**, so store backups as carefully as you would store a private key.
 
-To prevent unauthorized local reading, all these files are encrypted using a master key derived from a unique installation seed located in `conf/.installation.json`:
+# Building from source
 
-```json
-{
-  "_" : "acg40f4f-2bd6-5672-9a44-fe5a0f15fc7d"
-}
+Building requires Java 25 and Maven:
+```
+$ mvn clean verify
 ```
 
-# Docker build
-The Docker build is absolutely isolated from the host machine. There is no need to install anything except docker.
-Once the sources downloaded, execute script to build X64 or a portable version.
-The application archive will be appeared in "DropFile/release" directory. 
-dropfile-windows.tar.gz, dropfile-linux.tar.gz, dropfile-macos.tar.gz, dropfile-portable.tar.gz
-Windows
-```
-$ ./DropFile/release/release.windows.x64.bat
-```
-Linux/WSL
-```
-$ ./DropFile/release/release.linux.x64.sh
-```
-MacOS
-```
-$ ./DropFile/release/release.macos.x64.sh
-```
-portable
-```
-$ ./DropFile/release/release.linux.x64.sh
-```
+#### Release archives (Docker)
+The release scripts build the archives inside Docker, so nothing except Docker is needed on the host.
+The archives are written to the `release/` directory.
+
+| Target   | Script                                                                       | Output                         |
+|----------|------------------------------------------------------------------------------|--------------------------------|
+| Windows  | `release/release.windows.x64.bat` (or `release/release.windows.x64.sh`)       | `dropfile-windows-x64.tar.gz`  |
+| Linux    | `release/release.linux.x64.sh`                                               | `dropfile-linux-x64.tar.gz`    |
+| macOS    | `release/release.macos.x64.sh`                                               | `dropfile-macos-x64.tar.gz`    |
+| Portable | `release/release.portable.sh`                                                | `dropfile-portable.tar.gz`     |
+
+#### Running the daemon in Docker
+`docker/build.run.sh` builds and starts the daemon with Docker Compose. It asks whether to mount a shared folder
+(`~/dropfile-daemon-share-mount`) so the containerized daemon can share files from the host. `docker/down.sh` stops it.
+
+For local development with several daemon instances, see [`development/README.md`](development/README.md).
