@@ -202,13 +202,13 @@ public class DaemonClient {
     }
 
     private HttpResponse<byte[]> sendGet(String path) throws IOException {
-        HttpRequest httpRequest = HttpRequestBuilder("GET", path, HttpRequest.BodyPublishers.noBody())
+        HttpRequest httpRequest = httpRequestBuilder("GET", path, HttpRequest.BodyPublishers.noBody())
                 .build();
         return execute(httpRequest);
     }
 
     private HttpResponse<byte[]> sendPost(String path) throws IOException {
-        HttpRequest httpRequest = HttpRequestBuilder("POST", path, HttpRequest.BodyPublishers.noBody())
+        HttpRequest httpRequest = httpRequestBuilder("POST", path, HttpRequest.BodyPublishers.noBody())
                 .build();
         return execute(httpRequest);
     }
@@ -221,20 +221,20 @@ public class DaemonClient {
         HttpRequest.Builder httpRequestBuilder;
         if (bodyDTO != null) {
             byte[] jsonBytes = objectMapper.writeValueAsBytes(bodyDTO);
-            httpRequestBuilder = HttpRequestBuilder("POST", path, HttpRequest.BodyPublishers.ofByteArray(jsonBytes));
+            httpRequestBuilder = httpRequestBuilder("POST", path, HttpRequest.BodyPublishers.ofByteArray(jsonBytes));
             httpRequestBuilder.header("Content-Type", "application/json");
         } else {
-            httpRequestBuilder = HttpRequestBuilder("POST", path, HttpRequest.BodyPublishers.noBody());
+            httpRequestBuilder = httpRequestBuilder("POST", path, HttpRequest.BodyPublishers.noBody());
         }
 
         if (timeout != null) {
-            httpRequestBuilder.header(HEADER_TIMEOUT, String.valueOf(timeout));
             Duration timeoutDuration = Duration.ofMillis(timeout);
-            if (timeoutDuration.isZero() || timeoutDuration.isNegative()) {
+            if (!timeoutDuration.isPositive()) {
                 throw new IllegalArgumentException("Invalid timeout %s. Timeout must be greater than zero".formatted(
                         timeoutDuration.toMillis()
                 ));
             }
+            httpRequestBuilder.header(HEADER_TIMEOUT, String.valueOf(timeout));
             httpRequestBuilder.timeout(Duration.ofMillis(timeout));
         }
         HttpRequest httpRequest = httpRequestBuilder.build();
@@ -242,14 +242,14 @@ public class DaemonClient {
     }
 
     private HttpResponse<byte[]> sendDelete(String path) throws IOException {
-        HttpRequest httpRequest = HttpRequestBuilder("DELETE", path, HttpRequest.BodyPublishers.noBody())
+        HttpRequest httpRequest = httpRequestBuilder("DELETE", path, HttpRequest.BodyPublishers.noBody())
                 .build();
         return execute(httpRequest);
     }
 
     private HttpResponse<byte[]> sendDelete(String path, Object body) throws IOException {
         byte[] jsonBytes = objectMapper.writeValueAsBytes(body);
-        HttpRequest.Builder httpRequestBuilder = HttpRequestBuilder("DELETE", path, HttpRequest.BodyPublishers.ofByteArray(jsonBytes));
+        HttpRequest.Builder httpRequestBuilder = httpRequestBuilder("DELETE", path, HttpRequest.BodyPublishers.ofByteArray(jsonBytes));
         httpRequestBuilder.header("Content-Type", "application/json");
         HttpRequest httpRequest = httpRequestBuilder.build();
         return execute(httpRequest);
@@ -275,13 +275,13 @@ public class DaemonClient {
         }
     }
 
-    private HttpRequest.Builder HttpRequestBuilder(String method,
+    private HttpRequest.Builder httpRequestBuilder(String method,
                                                    String path,
                                                    HttpRequest.BodyPublisher bodyPublisher) {
         URI uri = CommonUtils.toURI(applicationProperties.daemonHost, applicationProperties.daemonPort)
                 .resolve(path);
         Duration timeoutDuration = Duration.ofMillis(applicationProperties.daemonClientHttpRequestTimeoutMillis);
-        if (timeoutDuration.isZero() || timeoutDuration.isNegative()) {
+        if (!timeoutDuration.isPositive()) {
             throw new IllegalArgumentException("Invalid timeout %s. Timeout must be greater than zero".formatted(
                     timeoutDuration.toMillis()
             ));
