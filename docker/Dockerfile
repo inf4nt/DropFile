@@ -14,6 +14,11 @@ RUN mvn clean verify --fail-never -f dropfile-store
 COPY /dropfile-store/src dropfile-store/src
 RUN mvn install -Dmaven.test.skip=true -f dropfile-store
 
+COPY /dropfile-daemon/pom.xml dropfile-daemon/pom.xml
+RUN mvn clean verify --fail-never -f dropfile-daemon
+COPY /dropfile-daemon/src dropfile-daemon/src
+RUN mvn package -Dmaven.test.skip=true -f dropfile-daemon
+
 COPY /dropfile-cli/pom.xml dropfile-cli/pom.xml
 RUN mvn clean verify --fail-never -f dropfile-cli
 COPY /dropfile-cli/src dropfile-cli/src
@@ -24,6 +29,8 @@ FROM bellsoft/liberica-openjre-alpine:25
 ARG WORKDIR_NAME=/app
 WORKDIR $WORKDIR_NAME
 
-COPY --from=build /build/dropfile-cli/target/*.jar $WORKDIR_NAME/app.jar
+COPY --from=build /build/dropfile-daemon/target/*.jar $WORKDIR_NAME/daemon.jar
+COPY --from=build /build/dropfile-cli/target/*.jar $WORKDIR_NAME/cli.jar
 
-ENTRYPOINT ["java", "-jar", "app.jar"]
+# The daemon is the main process. The CLI runs through `docker exec` (see dropfile-cli.docker.wrapper.sh).
+ENTRYPOINT ["java", "-jar", "daemon.jar"]

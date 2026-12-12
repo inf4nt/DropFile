@@ -78,4 +78,5 @@ configuration (port `18181`, data in root `conf/`). The script daemon's default
 instance is `dev2` on port `18182`; override both variables using the syntax for
 your shell when selecting another instance. For further script daemons, choose
 a different instance name and port. `DROPFILE_DEV_HOST` can override the CLI's
-default host (`127.0.0.1`).
+default host (`127.0.0.1`). The daemon accepts `/api/*` only from `localhost` and answers
+any other address with `404`, so use another host only to test that restriction.

@@ -15,9 +15,12 @@ import jakarta.servlet.http.HttpServletResponseWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -39,6 +42,13 @@ public class GlobalOncePerRequestFilter extends OncePerRequestFilter {
         String path = request.getServletPath();
 
         if (path != null && path.startsWith(API_ENDPOINT)) {
+            if (!isLoopback(request)) {
+                // 404 on purpose, as for an invalid token: do not reveal that /api exists.
+                log.debug("Rejected API request from a non-loopback address: {} {}", request.getMethod(), path);
+                response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+                return;
+            }
+
             UUID token = tokenService.extractToken(request);
             if (tokenService.isValid(token)) {
                 activityTracker.markApiRequest(request);
@@ -100,6 +110,24 @@ public class GlobalOncePerRequestFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * The control plane is for the local CLI only. The source address is the TCP peer address, which a client cannot forge
+     * (unlike the Host header). The servlet container reports it as an IP literal, so no DNS lookup happens.
+     * A missing or blank address must be rejected explicitly: InetAddress.getByName("") and getByName(null) return the loopback address.
+     */
+    private boolean isLoopback(HttpServletRequest request) {
+        String remoteAddr = request.getRemoteAddr();
+        if (!StringUtils.hasText(remoteAddr)) {
+            return false;
+        }
+
+        try {
+            return InetAddress.getByName(remoteAddr).isLoopbackAddress();
+        } catch (UnknownHostException e) {
+            return false;
+        }
     }
 
     private boolean isTrackedEndpoint(String path) {

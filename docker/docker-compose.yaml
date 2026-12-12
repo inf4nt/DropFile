@@ -1,21 +1,18 @@
 volumes:
   dropfile-daemon-share:
-networks:
-  dropfile-network:
 services:
-  dropfile-daemon:
-    networks:
-      - dropfile-network
+  dropfile:
     build:
       context: ..
-      dockerfile: docker/Dockerfile.daemon
+      dockerfile: docker/Dockerfile
     image:
-      dropfile-daemon
-    container_name: dropfile-daemon
+      dropfile
+    container_name: dropfile
     ports:
       - 28282:28282
     environment:
       SERVER_PORT: 28282
+      DROPFILE_DAEMON_PORT: 28282
       DROPFILE_DAEMON_DAEMON-SECRETS_DIRECTORY: /daemon-conf
       DROPFILE_DAEMON_INSTALLATION-SEED_DIRECTORY: /daemon-conf
       DROPFILE_DAEMON_EXTERNAL-HOST: host.docker.internal:28282
@@ -25,21 +22,3 @@ services:
         source: $SHARE_DIRECTORY
         target: $SHARE_DIRECTORY
         read_only: true
-  dropfile-cli:
-    networks:
-      - dropfile-network
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.cli
-    image:
-      dropfile-cli
-    entrypoint: ["sh", "-c", "java -jar /app/app.jar && tail -f /dev/null"]
-    command: []
-    container_name: dropfile-cli
-    volumes:
-      - dropfile-daemon-share:/daemon-conf
-    environment:
-      DROPFILE_DAEMON_HOST: dropfile-daemon
-      DROPFILE_DAEMON_PORT: 28282
-      DROPFILE_DAEMON_DAEMON-SECRETS_DIRECTORY: /daemon-conf
-      DROPFILE_DAEMON_INSTALLATION-SEED_DIRECTORY: /daemon-conf

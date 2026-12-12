@@ -1,3 +1,3 @@
 #!/bin/sh
 
-docker exec -it dropfile-cli java -jar app.jar "$@"
+docker exec -it dropfile java -jar cli.jar "$@"

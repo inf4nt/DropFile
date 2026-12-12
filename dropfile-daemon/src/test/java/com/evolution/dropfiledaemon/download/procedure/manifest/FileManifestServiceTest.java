@@ -73,7 +73,7 @@ class FileManifestServiceTest {
     @Test
     void shouldThrowException_WhenAccessingInvalidChunkIndex() {
         FileManifestService service = new FileManifestService(1000);
-        FileManifest manifest = service.build(FILE_HASH, 2500L); // 3 чанка (индексы 0, 1, 2)
+        FileManifest manifest = service.build(FILE_HASH, 2500L); // 3 chunks (indexes 0, 1, 2)
 
         assertThrows(IndexOutOfBoundsException.class, () -> manifest.chunks().get(-1));
         assertThrows(IndexOutOfBoundsException.class, () -> manifest.chunks().get(3));

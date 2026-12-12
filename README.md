@@ -93,11 +93,12 @@ per-peer RSA keys and exchange fresh X25519 keys, which gives new session keys.
   and writes it, encrypted, to `conf/.daemon.bin`. Requests without a valid token get `404`.
 - **Automatic CLI authentication:** the CLI reads and decrypts `conf/.daemon.bin` and adds the token to its requests, so no login is needed.
   This is why the CLI and the daemon must share the same `conf/` directory.
-- **Network exposure:** the daemon listens on **all network interfaces** by default, because peers must reach the peer plane on the same port.
-  This means `/api/*` is reachable from the network too, protected only by the token. When the CLI runs on the same machine,
-  it connects to `127.0.0.1` and the token never leaves the host.
-- **Remote CLI:** if you run the CLI on another machine, the token travels over plain HTTP. Put the daemon behind an HTTPS reverse proxy
-  or a VPN such as WireGuard in that case.
+- **Network exposure:** the daemon listens on **all network interfaces** by default, because peers must reach the peer plane (`/s/*`) on the same port.
+  `/api/*` is different: the daemon accepts it only from `localhost` and answers requests from any other address with `404`,
+  even when the token is valid. The check is built in and cannot be configured. The CLI connects to `127.0.0.1`, so the token never leaves the host.
+- **No remote CLI:** the CLI must run on the same machine as the daemon (in Docker, in the same container).
+- **Tunnels and proxies:** a Cloudflare Tunnel or reverse proxy on the same machine reaches the daemon from `localhost`, so it passes the address check.
+  If it forwards the whole port, `/api/*` becomes reachable through it, protected only by the token.
 
 <img src="./assets/cli-daemon.png" alt="Schema">
 
@@ -130,7 +131,7 @@ What it does **not** protect against, or protects only partly:
 | Access key           | 12 Crockford base32 characters (60 bits), single use, 10-minute lifetime               |
 | Quickshare archive   | ZIP with AES-256 encryption (zip4j)                                                   |
 | Local files          | `conf/.trustin.bin`, `conf/.trustout.bin` (peer trust), `conf/.daemon.bin` (token and node keys), encrypted with ChaCha20-Poly1305 |
-| Control plane auth   | Bearer token, regenerated on every daemon start                                       |
+| Control plane auth   | Bearer token, regenerated on every daemon start; accepted only from `localhost`       |
 
 # Performance
 
@@ -452,7 +453,16 @@ The archives are written to the `release/` directory.
 | Portable | `release/release.portable.sh`                                                | `dropfile-portable.tar.gz`     |
 
 #### Running the daemon in Docker
-`docker/build.run.sh` builds and starts the daemon with Docker Compose. It asks whether to mount a shared folder
+`docker/build.run.sh` builds and starts one container named `dropfile` with Docker Compose. The daemon is its main process
+and listens on port `28282`; the CLI is in the same container. It asks whether to mount a shared folder
 (`~/dropfile-daemon-share-mount`) so the containerized daemon can share files from the host. `docker/down.sh` stops it.
+
+Run CLI commands with the wrapper script, which calls `docker exec` in the container:
+```
+$ docker/dropfile-cli.docker.wrapper.sh status
+```
+The CLI reaches the daemon over `127.0.0.1` inside the container, so `/api/*` works there. Requests that arrive through the published
+port `28282` come from the Docker network, not from loopback, so the daemon rejects them. Peers and quickshare downloads use that port as before.
+`dropf shutdown` stops the daemon and the container with it.
 
 For local development with several daemon instances, see [`development/README.md`](development/README.md).
