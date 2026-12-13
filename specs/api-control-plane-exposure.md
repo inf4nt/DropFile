@@ -30,7 +30,7 @@ The client address was not checked anywhere.
   so `/api/*` stays reachable through the tunnel and is protected only by the token.
   Restricting the tunnel to the `/s` path does not seem possible: the controllers define full paths (`/s/h`, `/s/t`), and if `cloudflared` prepends `/s` to the origin path the result is `/s/s/...`.
   How `cloudflared` treats a path in `--url` is **not verified**.
-  This residual risk is accepted and is not described in the README.
+  This residual risk is accepted and is documented in the README (section "CLI-to-Daemon Control Plane") and in `CLAUDE.md`.
 
 ## 2. Requirements
 

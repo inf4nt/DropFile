@@ -16,7 +16,7 @@ application-layer tunnel (X25519 key agreement, HKDF-SHA256, ChaCha20-Poly1305).
 # Key Features
 - **Encrypted peer tunnel:** every daemon-to-daemon operation is encrypted and authenticated with ChaCha20-Poly1305 (AEAD), with separate keys per direction.
 - **No certificates to manage:** works over plain HTTP, so it can run on a LAN, behind a reverse proxy, or through a Cloudflare Tunnel without setting up a PKI.
-- **Forward-secret sessions:** each session derives fresh keys from an ephemeral X25519 exchange. Session keys live only in memory.
+- **Designed for forward secrecy (unaudited):** each session derives fresh keys from an ephemeral X25519 exchange. Session keys live only in memory.
 - **Per-peer identities:** a separate RSA-2048 key pair is created for each pair of peers, so reconnecting after a restart needs no secret.
 - **Quickshare:** share a file with any device (phone, TV, browser) through a short-lived link and QR code, optionally inside an AES-256 encrypted ZIP.
 - **LAN discovery:** daemons announce themselves over multicast so you can find peers on the local network.
@@ -94,7 +94,7 @@ per-peer RSA keys and exchange fresh X25519 keys, which gives new session keys.
 - **Automatic CLI authentication:** the CLI reads and decrypts `conf/.daemon.bin` and adds the token to its requests, so no login is needed.
   This is why the CLI and the daemon must share the same `conf/` directory.
 - **Network exposure:** the daemon listens on **all network interfaces** by default, because peers must reach the peer plane (`/s/*`) on the same port.
-  `/api/*` is different: the daemon accepts it only from `localhost` and answers requests from any other address with `404`,
+  `/api/*` is different: the daemon accepts it only from a loopback address (`127.0.0.1` or `::1`) and answers requests from any other address with `404`,
   even when the token is valid. The check is built in and cannot be configured. The CLI connects to `127.0.0.1`, so the token never leaves the host.
 - **No remote CLI:** the CLI must run on the same machine as the daemon (in Docker, in the same container).
 - **Tunnels and proxies:** a Cloudflare Tunnel or reverse proxy on the same machine reaches the daemon from `localhost`, so it passes the address check.
@@ -108,7 +108,7 @@ What DropFile is designed to protect against:
 - Passive eavesdropping on peer traffic (file contents and commands are encrypted).
 - Tampering with peer traffic (AEAD authentication, signed handshakes).
 - Replaying captured requests.
-- Reading past sessions after a long-term key leaks (session keys are ephemeral).
+- Reading past sessions after a long-term key leaks (by design, since session keys are ephemeral; not audited).
 
 What it does **not** protect against, or protects only partly:
 - **Unaudited protocol:** the protocol has not been reviewed by a third party. Bugs in the design or implementation are possible.
@@ -131,7 +131,7 @@ What it does **not** protect against, or protects only partly:
 | Access key           | 12 Crockford base32 characters (60 bits), single use, 10-minute lifetime               |
 | Quickshare archive   | ZIP with AES-256 encryption (zip4j)                                                   |
 | Local files          | `conf/.trustin.bin`, `conf/.trustout.bin` (peer trust), `conf/.daemon.bin` (token and node keys), encrypted with ChaCha20-Poly1305 |
-| Control plane auth   | Bearer token, regenerated on every daemon start; accepted only from `localhost`       |
+| Control plane auth   | Bearer token, regenerated on every daemon start; accepted only from a loopback address |
 
 # Performance
 
@@ -152,6 +152,8 @@ The daemon's resources can be changed with environment variables read by the lau
 | `DROPFILE_CLI_CPU_COUNT`     | `1`     | CLI        |
 | `DROPFILE_CLI_RAM_MB_XMX`    | `128`   | CLI        |
 | `DROPFILE_CLI_RAM_MB_XMS`    | `64`    | CLI        |
+| `DROPFILE_CLI_CDS_ENABLED`   | `true` (`false` in the portable build) | CLI |
+| `DROPFILE_DAEMON_APPLICATION_HOME_DIRECTORY` | the installation directory | daemon |
 
 **Idle shutdown:** when the daemon has had no activity for 30 minutes, it shuts itself down.
 Change this with `dropfile.daemon.idle.shutdown-timeout` (`0` disables it). In-memory state, such as session keys,
@@ -168,7 +170,7 @@ Prebuilt archives are published on the [`nightly` release](https://github.com/in
 | `dropfile-macos-x64.tar.gz`     | Application with a bundled Java runtime          |
 | `dropfile-portable.tar.gz`      | Application only, requires Java 25 or newer      |
 
-Each archive unpacks into a `dropfile/` folder with `bin/`, `conf/`, `downloads/`, `jars/`, `logs/` and, except for the portable build, `runtime/`.
+Each archive unpacks into a `dropfile/` folder with `bin/`, `conf/`, `downloads/`, `jars/`, `logs/` and, except for the portable build, `runtime/`. The portable build has `installer/` instead of `runtime/`.
 
 # Support
 The application runs on any platform with Java 25 or newer.
@@ -176,7 +178,7 @@ Tested on: Windows 10/11 x64, WSL2, Debian x64, macOS x64, Termux (Android).
 
 ##### Windows
 1. Unpack the archive, for example to `C:\dropfile` (`tar -xzf dropfile-windows-x64.tar.gz`).
-2. Add a `DROPFILE_HOME` environment variable pointing to that folder, and add `%DROPFILE_HOME%\bin` to `PATH`.
+2. Add `C:\dropfile\bin` (the `bin` folder of the unpacked archive) to `PATH`. The launchers find their installation from their own location, so no other variable is needed.
 3. Open a new terminal and run `dropf`.
 
 ##### Linux/macOS
@@ -186,9 +188,8 @@ $ tar -xzf dropfile-linux-x64.tar.gz -C $HOME
 ```
 2. Make `dropf` available in one of these ways. The files in `bin/` may need execute permission (`chmod +x`).
 ```
-#1 Environment variable
-export DROPFILE_HOME=$HOME/dropfile
-export PATH=$PATH:$DROPFILE_HOME/bin
+#1 PATH entry
+export PATH=$PATH:$HOME/dropfile/bin
 ```
 ```
 #2 Symlink
@@ -453,9 +454,12 @@ The archives are written to the `release/` directory.
 | Portable | `release/release.portable.sh`                                                | `dropfile-portable.tar.gz`     |
 
 #### Running the daemon in Docker
+> **Experimental.** The Docker setup works, but it is an experiment, not the intended way to use DropFile.
+> The primary use case is unpacking a release archive and running `dropf` from it, much like unpacking Maven. See [Installation](#installation).
+
 `docker/build.run.sh` builds and starts one container named `dropfile` with Docker Compose. The daemon is its main process
 and listens on port `28282`; the CLI is in the same container. It asks whether to mount a shared folder
-(`~/dropfile-daemon-share-mount`) so the containerized daemon can share files from the host. `docker/down.sh` stops it.
+(`~/dropfile-daemon-share-mount`) so the containerized daemon can share files from the host. `docker/down.sh` stops it (it uses the default `docker-compose.yaml`).
 
 Run CLI commands with the wrapper script, which calls `docker exec` in the container:
 ```
@@ -464,5 +468,7 @@ $ docker/dropfile-cli.docker.wrapper.sh status
 The CLI reaches the daemon over `127.0.0.1` inside the container, so `/api/*` works there. Requests that arrive through the published
 port `28282` come from the Docker network, not from loopback, so the daemon rejects them. Peers and quickshare downloads use that port as before.
 `dropf shutdown` stops the daemon and the container with it.
+
+In the container, `.daemon.bin` and `.installation.json` are stored in `/daemon-conf` (a named volume). The trust and share stores (`.trustin.bin`, `.trustout.bin`, `share.entries.json`, `download.entries.json`) are stored in `/app/conf` and are lost when the container is removed with `docker/down.sh` or rebuilt. The `docker-compose.yaml` variant sets `DROPFILE_DAEMON_EXTERNAL-HOST` to `host.docker.internal:28282`.
 
 For local development with several daemon instances, see [`development/README.md`](development/README.md).
