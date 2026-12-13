@@ -7,8 +7,8 @@ import com.evolution.dropfile.common.crypto.CryptoRSA;
 import com.evolution.dropfile.common.crypto.CryptoTunnel;
 import com.evolution.dropfile.store.access.AccessKey;
 import com.evolution.dropfile.store.access.AccessKeyStore;
-import com.evolution.dropfile.store.secret.DaemonSecret;
-import com.evolution.dropfile.store.secret.DaemonSecretStore;
+import com.evolution.dropfile.store.identity.NodeIdentity;
+import com.evolution.dropfile.store.identity.NodeIdentityStore;
 import com.evolution.dropfiledaemon.crypto.CryptoDomainSeparationConstants;
 import com.evolution.dropfiledaemon.handshake.dto.*;
 import com.evolution.dropfiledaemon.handshake.store.api.HandshakeSessionInStore;
@@ -72,7 +72,7 @@ class ServerHandshakeRestControllerIntegrationTest {
     private HandshakeTrustedInStore handshakeTrustedInStore;
 
     @Autowired
-    private DaemonSecretStore daemonSecretStore;
+    private NodeIdentityStore nodeIdentityStore;
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
@@ -211,9 +211,9 @@ class ServerHandshakeRestControllerIntegrationTest {
     @Test
     void handshakeSessionEndpointCompletesSessionHandshakeSuccessfully() throws Exception {
         EstablishedHandshake handshake = establishHandshake();
-        DaemonSecret daemonSecretBefore = daemonSecretStore.get().orElseThrow();
-        byte[] nodePublicKeyBefore = daemonSecretBefore.publicKey().clone();
-        byte[] nodePrivateKeyBefore = daemonSecretBefore.privateKey().clone();
+        NodeIdentity nodeIdentityBefore = nodeIdentityStore.getRequired();
+        byte[] nodePublicKeyBefore = nodeIdentityBefore.publicKey().clone();
+        byte[] nodePrivateKeyBefore = nodeIdentityBefore.privateKey().clone();
 
         KeyPair clientDhKeyPair = CryptoECDH.generateKeyPair();
         UUID requestId = UUID.randomUUID();
@@ -298,15 +298,15 @@ class ServerHandshakeRestControllerIntegrationTest {
 
         assertThat(session.sessionId(), is(trusted.sessionId()));
 
-        DaemonSecret daemonSecretAfter = daemonSecretStore.get().orElseThrow();
+        NodeIdentity nodeIdentityAfter = nodeIdentityStore.getRequired();
         assertThat(
                 "node public key must remain unchanged after session handshake",
-                Arrays.equals(nodePublicKeyBefore, daemonSecretAfter.publicKey()),
+                Arrays.equals(nodePublicKeyBefore, nodeIdentityAfter.publicKey()),
                 is(true)
         );
         assertThat(
                 "node private key must remain unchanged after session handshake",
-                Arrays.equals(nodePrivateKeyBefore, daemonSecretAfter.privateKey()),
+                Arrays.equals(nodePrivateKeyBefore, nodeIdentityAfter.privateKey()),
                 is(true)
         );
     }

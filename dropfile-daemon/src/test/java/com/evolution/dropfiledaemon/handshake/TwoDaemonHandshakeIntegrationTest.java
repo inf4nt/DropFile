@@ -5,6 +5,8 @@ import com.evolution.dropfile.common.CommonUtils;
 import com.evolution.dropfile.common.dto.ApiHandshakeRequestDTO;
 import com.evolution.dropfile.store.access.AccessKey;
 import com.evolution.dropfile.store.access.AccessKeyStore;
+import com.evolution.dropfile.store.identity.NodeIdentity;
+import com.evolution.dropfile.store.identity.NodeIdentityStore;
 import com.evolution.dropfile.store.secret.DaemonSecret;
 import com.evolution.dropfile.store.secret.DaemonSecretStore;
 import com.evolution.dropfiledaemon.DropFileDaemonApplication;
@@ -165,11 +167,11 @@ class TwoDaemonHandshakeIntegrationTest {
         );
         HandshakeTrustedOutStore.TrustedOut trustedOutBefore =
                 trustedOutStore.getRequired(daemonBFingerprint).getValue();
-        DaemonSecret daemonSecretBefore = daemonB.getBean(DaemonSecretStore.class)
+        NodeIdentity nodeIdentityBefore = daemonB.getBean(NodeIdentityStore.class)
                 .getRequired();
         byte[] remoteNodePublicKeyBefore = trustedOutBefore.remoteNodeKeys().publicKey().clone();
-        byte[] daemonPublicKeyBefore = daemonSecretBefore.publicKey().clone();
-        byte[] daemonPrivateKeyBefore = daemonSecretBefore.privateKey().clone();
+        byte[] daemonPublicKeyBefore = nodeIdentityBefore.publicKey().clone();
+        byte[] daemonPrivateKeyBefore = nodeIdentityBefore.privateKey().clone();
 
         assertThat(
                 Arrays.equals(remoteNodePublicKeyBefore, daemonPublicKeyBefore),
@@ -212,7 +214,7 @@ class TwoDaemonHandshakeIntegrationTest {
                         .getRequired(daemonBFingerprint).getValue().sessionId())
         );
 
-        DaemonSecret daemonSecretAfter = daemonB.getBean(DaemonSecretStore.class)
+        NodeIdentity nodeIdentityAfter = daemonB.getBean(NodeIdentityStore.class)
                 .getRequired();
 
         assertThat(
@@ -222,12 +224,12 @@ class TwoDaemonHandshakeIntegrationTest {
         );
         assertThat(
                 "daemon node public key must remain unchanged after session extension",
-                Arrays.equals(daemonPublicKeyBefore, daemonSecretAfter.publicKey()),
+                Arrays.equals(daemonPublicKeyBefore, nodeIdentityAfter.publicKey()),
                 is(true)
         );
         assertThat(
                 "daemon node private key must remain unchanged after session extension",
-                Arrays.equals(daemonPrivateKeyBefore, daemonSecretAfter.privateKey()),
+                Arrays.equals(daemonPrivateKeyBefore, nodeIdentityAfter.privateKey()),
                 is(true)
         );
     }
@@ -308,7 +310,7 @@ class TwoDaemonHandshakeIntegrationTest {
         assertThat(
                 Arrays.equals(
                         trustedOut.remoteNodeKeys().publicKey(),
-                        daemonB.getBean(DaemonSecretStore.class)
+                        daemonB.getBean(NodeIdentityStore.class)
                                 .getRequired()
                                 .publicKey()
                 ),

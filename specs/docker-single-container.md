@@ -30,10 +30,10 @@ The CLI reaches the daemon at `127.0.0.1` inside the container, and no shared vo
 | D1 | One `Dockerfile` builds one image that contains both jars: the daemon and the CLI. |
 | D2 | The container's main process is the daemon. When the daemon stops (including `dropf shutdown`), the container exits. |
 | D3 | The CLI runs with `docker exec` in the same container and connects to the daemon at `127.0.0.1` on the daemon port (`28282`). |
-| D4 | The CLI reads the token, seed and keys from the same `/daemon-conf` directory the daemon writes to. No separate shared volume for the CLI. |
+| D4 | The CLI reads the token and the seed from the same `/daemon-conf` directory the daemon writes to. No separate shared volume for the CLI. |
 | D5 | One service in `docker-compose.yaml` and one in `docker-compose.no-mount.yaml`. No separate CLI container, no `dropfile-network`, no volume shared between services. |
 | D6 | Port `28282` is still published to the host for peers. Mounting the share directory (`$SHARE_DIRECTORY`) works in the mount variant as before. |
-| D7 | The files in `/daemon-conf` (`.daemon.bin` and `.installation.json`) survive restarts through a named volume, as before. The trust and share stores (`.trustin.bin`, `.trustout.bin`, `share.entries.json`, `download.entries.json`) live in `/app/conf` and survive `docker restart`, but not `down` or a rebuild. |
+| D7 | The files in `/daemon-conf` (`.daemon.bin`, `.node.identity.bin` and `.installation.json`) survive restarts through a named volume, as before. The trust and share stores (`.trustin.bin`, `.trustout.bin`, `share.entries.json`, `download.entries.json`) live in `/app/conf` and survive `docker restart`, but not `down` or a rebuild. |
 | D8 | The wrapper script runs the CLI in this container: `docker exec -it dropfile java -jar cli.jar "$@"`. |
 | D9 | `docker/build.run.sh` and `docker/down.sh` keep working with no change in behavior for the user. |
 

@@ -11,6 +11,9 @@ import com.evolution.dropfile.store.download.DownloadFile;
 import com.evolution.dropfile.store.download.FileDownloadStore;
 import com.evolution.dropfile.store.download.FileDownloadStoreCacheable;
 import com.evolution.dropfile.store.framework.file.*;
+import com.evolution.dropfile.store.identity.NodeIdentity;
+import com.evolution.dropfile.store.identity.NodeIdentityStore;
+import com.evolution.dropfile.store.identity.NodeIdentityStoreCacheable;
 import com.evolution.dropfile.store.quickshare.QuickShareStore;
 import com.evolution.dropfile.store.quickshare.RuntimeQuickShareStore;
 import com.evolution.dropfile.store.secret.DaemonSecret;
@@ -130,6 +133,11 @@ public class DropFileDaemonConfiguration {
     }
 
     @Bean
+    public FileProvider nodeIdentityFileProvider(DirectoryProvider daemonSecretsDirectoryProvider) {
+        return new FileProviderImpl(daemonSecretsDirectoryProvider, Paths.get(".node.identity.bin"));
+    }
+
+    @Bean
     public FileProvider installationSeedFileProvider(DirectoryProvider daemonInstallationSeedDirectoryProvider) {
         return new FileProviderImpl(daemonInstallationSeedDirectoryProvider, Paths.get(".installation.json"));
     }
@@ -242,6 +250,23 @@ public class DropFileDaemonConfiguration {
         return new DaemonSecretStoreCacheable(
                 new CacheableFileKeyValueStore<>(
                         daemonSecretFileProvider,
+                        fileOperations,
+                        serdeOperations
+                )
+        );
+    }
+
+    @Bean
+    public NodeIdentityStore nodeIdentityStore(FileProvider nodeIdentityFileProvider,
+                                               CryptoFileOperations fileOperations,
+                                               ObjectMapper objectMapper) {
+        SerdeOperations<NodeIdentity> serdeOperations = new JsonSerdeOperations<>(
+                objectMapper,
+                NodeIdentity.class
+        );
+        return new NodeIdentityStoreCacheable(
+                new CacheableFileKeyValueStore<>(
+                        nodeIdentityFileProvider,
                         fileOperations,
                         serdeOperations
                 )

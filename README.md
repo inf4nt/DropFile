@@ -85,6 +85,8 @@ per-peer RSA keys and exchange fresh X25519 keys, which gives new session keys.
 - **Session keys (X25519):** derived during each handshake, kept only in RAM, and lost when either daemon stops.
 - **RSA keys (long-term identity):** one RSA-2048 key pair per pair of peers (the keys for `A <-> B` differ from those for `A <-> C`).
   They are stored encrypted in `conf/.trustin.bin` (peers that connected to you) and `conf/.trustout.bin` (peers you connected to).
+- **Node identity (RSA):** each node also has one persistent RSA-2048 key pair, created on the first start and stored encrypted in `conf/.node.identity.bin`.
+  It gives the node its fingerprint, signs the node keys in the handshake response, and signs LAN discovery announcements.
 - **Replay protection:** handshake and tunnel requests carry a request id and timestamp. Requests older than 30 seconds,
   too far in the future, or already seen are rejected.
 
@@ -115,7 +117,7 @@ What it does **not** protect against, or protects only partly:
 - **Metadata:** an observer can see IP addresses, endpoint paths, the access-key id, peer fingerprints, timing, and approximate transfer sizes.
 - **A weak or leaked access key:** whoever gets the access key within its 10-minute lifetime can pair with your daemon.
   The access-key id sent in the first request is the SHA-256 hash of the key, so share keys only through a trusted channel and use them promptly.
-- **Local access to the `conf/` directory:** the files in `conf/` are encrypted with a key derived from `conf/.installation.json`,
+- **Local access to the `conf/` directory:** the `.bin` files in `conf/` are encrypted with a key derived from `conf/.installation.json`,
   which is stored in the same directory. This prevents casual reading but is **not** protection against someone who can read the folder.
   Protect it with normal file permissions or disk encryption.
 - **Quickshare without `--secure`:** files shared with `--secure false` travel as plain HTTP.
@@ -130,7 +132,7 @@ What it does **not** protect against, or protects only partly:
 | Identity             | RSA-2048 with SHA256withRSA signatures (one key pair per pair of peers, persistent)    |
 | Access key           | 12 Crockford base32 characters (60 bits), single use, 10-minute lifetime               |
 | Quickshare archive   | ZIP with AES-256 encryption (zip4j)                                                   |
-| Local files          | `conf/.trustin.bin`, `conf/.trustout.bin` (peer trust), `conf/.daemon.bin` (token and node keys), encrypted with ChaCha20-Poly1305 |
+| Local files          | `conf/.trustin.bin`, `conf/.trustout.bin` (peer trust), `conf/.daemon.bin` (token), `conf/.node.identity.bin` (node keys), encrypted with ChaCha20-Poly1305 |
 | Control plane auth   | Bearer token, regenerated on every daemon start; accepted only from a loopback address |
 
 # Performance
@@ -427,7 +429,8 @@ DropFile is portable and self-contained. It does not install system services or 
 | File                                    | Contents                                         | Encrypted |
 |-----------------------------------------|--------------------------------------------------|-----------|
 | `.installation.json`                    | Installation seed used to derive the file key    | No        |
-| `.daemon.bin`                           | Daemon token and node keys                       | Yes       |
+| `.daemon.bin`                           | Daemon token                                     | Yes       |
+| `.node.identity.bin`                    | Node keys                                        | Yes       |
 | `.trustin.bin`, `.trustout.bin`         | Keys of trusted peers                            | Yes       |
 | `share.entries.json`, `download.entries.json` | Shared files and download history          | No        |
 | `dropfile-daemon.application.properties`, `dropfile-cli.application.properties` | Configuration | No |
@@ -469,6 +472,6 @@ The CLI reaches the daemon over `127.0.0.1` inside the container, so `/api/*` wo
 port `28282` come from the Docker network, not from loopback, so the daemon rejects them. Peers and quickshare downloads use that port as before.
 `dropf shutdown` stops the daemon and the container with it.
 
-In the container, `.daemon.bin` and `.installation.json` are stored in `/daemon-conf` (a named volume). The trust and share stores (`.trustin.bin`, `.trustout.bin`, `share.entries.json`, `download.entries.json`) are stored in `/app/conf` and are lost when the container is removed with `docker/down.sh` or rebuilt. The `docker-compose.yaml` variant sets `DROPFILE_DAEMON_EXTERNAL-HOST` to `host.docker.internal:28282`.
+In the container, `.daemon.bin`, `.node.identity.bin` and `.installation.json` are stored in `/daemon-conf` (a named volume). The trust and share stores (`.trustin.bin`, `.trustout.bin`, `share.entries.json`, `download.entries.json`) are stored in `/app/conf` and are lost when the container is removed with `docker/down.sh` or rebuilt. The `docker-compose.yaml` variant sets `DROPFILE_DAEMON_EXTERNAL-HOST` to `host.docker.internal:28282`.
 
 For local development with several daemon instances, see [`development/README.md`](development/README.md).

@@ -3,8 +3,8 @@ package com.evolution.dropfiledaemon.discovery;
 import com.evolution.dropfile.common.CommonUtils;
 import com.evolution.dropfile.common.ThrowableUtils;
 import com.evolution.dropfile.common.crypto.CryptoRSA;
-import com.evolution.dropfile.store.secret.DaemonSecret;
-import com.evolution.dropfile.store.secret.DaemonSecretStore;
+import com.evolution.dropfile.store.identity.NodeIdentity;
+import com.evolution.dropfile.store.identity.NodeIdentityStore;
 import com.evolution.dropfiledaemon.bootstrap.DropFileDaemonApplicationReadyEvent;
 import com.evolution.dropfiledaemon.configuration.DaemonApplicationProperties;
 import com.evolution.dropfiledaemon.crypto.CryptoDomainSeparationConstants;
@@ -40,7 +40,7 @@ public class DiscoveryMulticastProducer {
 
     private final MulticastProducer multicastProducer;
 
-    private final DaemonSecretStore daemonSecretStore;
+    private final NodeIdentityStore nodeIdentityStore;
 
     private final DaemonApplicationProperties applicationProperties;
 
@@ -93,7 +93,7 @@ public class DiscoveryMulticastProducer {
 
     @Nullable
     private byte[] getAnnouncement() throws IOException {
-        DaemonSecret daemonSecret = daemonSecretStore.getRequired();
+        NodeIdentity nodeIdentity = nodeIdentityStore.getRequired();
 
         Collection<InetLocalAddressService.AddressEnvelope> wireless =
                 inetLocalAddressService.getConnectionAddress().wireless();
@@ -118,12 +118,12 @@ public class DiscoveryMulticastProducer {
 
         try {
             DiscoveryMulticastMessage message = new DiscoveryMulticastMessage(
-                    CommonUtils.getFingerprint(daemonSecret.publicKey()),
+                    CommonUtils.getFingerprint(nodeIdentity.publicKey()),
                     payloadBytes,
                     CryptoRSA.sign(
                             CryptoDomainSeparationConstants.MULTICAST_DISCOVERY_REQUEST_RESPONSE,
                             payloadBytes,
-                            CryptoRSA.getPrivateKey(daemonSecret.privateKey())
+                            CryptoRSA.getPrivateKey(nodeIdentity.privateKey())
                     )
             );
             return objectMapper.writeValueAsBytes(message);

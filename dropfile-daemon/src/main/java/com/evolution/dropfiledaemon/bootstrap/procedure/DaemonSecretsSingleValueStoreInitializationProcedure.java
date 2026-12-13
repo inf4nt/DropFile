@@ -1,6 +1,5 @@
 package com.evolution.dropfiledaemon.bootstrap.procedure;
 
-import com.evolution.dropfile.common.crypto.CryptoRSA;
 import com.evolution.dropfile.store.framework.single.SingleValueStoreInitializationProcedure;
 import com.evolution.dropfile.store.secret.DaemonSecret;
 import com.evolution.dropfile.store.secret.DaemonSecretStore;
@@ -8,8 +7,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.security.KeyPair;
-import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -22,18 +19,7 @@ public class DaemonSecretsSingleValueStoreInitializationProcedure
 
     @Override
     public void init() throws Exception {
-        Optional<DaemonSecret> daemonSecretOptional = store.get();
-        if (daemonSecretOptional.isEmpty()) {
-            log.info("No daemon secret found. Initializing");
-            KeyPair keyPair = CryptoRSA.generateKeyPair();
-            store.save(new DaemonSecret(
-                    UUID.randomUUID(),
-                    keyPair.getPublic().getEncoded(),
-                    keyPair.getPrivate().getEncoded()
-            ));
-        } else {
-            DaemonSecret daemonSecretUpdated = daemonSecretOptional.get().withDaemonToken(UUID.randomUUID());
-            store.save(daemonSecretUpdated);
-        }
+        log.info("Generating a new daemon token");
+        store.save(new DaemonSecret(UUID.randomUUID()));
     }
 }

@@ -88,8 +88,7 @@ class TwoDaemonTunnelDownloadIntegrationTest {
 
         ObjectMapper objectMapper = daemonA.getBean(ObjectMapper.class);
         DaemonSecret daemonSecret = daemonA.getBean(DaemonSecretStore.class)
-                .get()
-                .orElseThrow();
+                .getRequired();
         HttpClient httpClient = HttpClient.newHttpClient();
         String authorization = "Bearer " + daemonSecret.daemonToken();
 

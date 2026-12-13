@@ -2,8 +2,8 @@ package com.evolution.dropfiledaemon.discovery;
 
 import com.evolution.dropfile.common.CommonUtils;
 import com.evolution.dropfile.common.crypto.CryptoRSA;
-import com.evolution.dropfile.store.secret.DaemonSecret;
-import com.evolution.dropfile.store.secret.DaemonSecretStore;
+import com.evolution.dropfile.store.identity.NodeIdentity;
+import com.evolution.dropfile.store.identity.NodeIdentityStore;
 import com.evolution.dropfiledaemon.bootstrap.DropFileDaemonBeforeApplicationReadyEvent;
 import com.evolution.dropfiledaemon.crypto.CryptoDomainSeparationConstants;
 import com.evolution.dropfiledaemon.discovery.store.DiscoveryPeer;
@@ -38,7 +38,7 @@ public class DiscoveryMulticastListener {
 
     private final MulticastListener multicastListener;
 
-    private final DaemonSecretStore daemonSecretStore;
+    private final NodeIdentityStore nodeIdentityStore;
 
     private final ReplyAttackGuard replyAttackGuard;
 
@@ -58,15 +58,15 @@ public class DiscoveryMulticastListener {
 
     private void onMulticastReceived(DiscoveryMulticastMessage message) throws IOException, GeneralSecurityException {
         String remoteFingerprint = message.fingerprint();
-        DaemonSecret daemonSecret = daemonSecretStore.getRequired();
-        String localFingerprint = CommonUtils.getFingerprint(daemonSecret.publicKey());
+        NodeIdentity nodeIdentity = nodeIdentityStore.getRequired();
+        String localFingerprint = CommonUtils.getFingerprint(nodeIdentity.publicKey());
 
         if (remoteFingerprint.equals(localFingerprint)) {
             CryptoRSA.verify(
                     CryptoDomainSeparationConstants.MULTICAST_DISCOVERY_REQUEST_RESPONSE,
                     message.payload(),
                     message.signature(),
-                    CryptoRSA.getPublicKey(daemonSecret.publicKey())
+                    CryptoRSA.getPublicKey(nodeIdentity.publicKey())
             );
             return;
         }
