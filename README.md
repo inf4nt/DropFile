@@ -80,8 +80,9 @@ per-peer RSA keys and exchange fresh X25519 keys, which gives new session keys.
 <img src="./assets/session.png" alt="Schema">
 
 # Cryptographic Lifecycle
-- **Access key (bootstrap):** a random 60-bit key in the form `xxxx-xxxx-xxxx`. Share it with the other person out of band (chat, in person).
-  It is held only in memory, works once, and expires after 10 minutes.
+- **Access key (bootstrap):** a random 60-bit key in the form `xxxx-xxxx-xxxx`. It is the only thing that authenticates the first connection,
+  so it **must be passed over a secure out-of-band channel** (in person, a trusted messenger). DropFile assumes that channel is secure;
+  if it is not, the protocol does not work. It is held only in memory, works once, and expires after 10 minutes.
 - **Session keys (X25519):** derived during each handshake, kept only in RAM, and lost when either daemon stops.
 - **RSA keys (long-term identity):** one RSA-2048 key pair per pair of peers (the keys for `A <-> B` differ from those for `A <-> C`).
   They are stored encrypted in `conf/.trustin.bin` (peers that connected to you) and `conf/.trustout.bin` (peers you connected to).
@@ -115,12 +116,20 @@ What DropFile is designed to protect against:
 What it does **not** protect against, or protects only partly:
 - **Unaudited protocol:** the protocol has not been reviewed by a third party. Bugs in the design or implementation are possible.
 - **Metadata:** an observer can see IP addresses, endpoint paths, the access-key id, peer fingerprints, timing, and approximate transfer sizes.
-- **A weak or leaked access key:** whoever gets the access key within its 10-minute lifetime can pair with your daemon.
+- **An insecure channel for the access key:** the access key must be passed out of band over a channel you trust. DropFile does not defend against
+  a leaked or intercepted key: whoever gets it within its 10-minute lifetime can pair with your daemon, and someone who holds it and sits on the network path
+  can impersonate the other side. This is a trust assumption of the protocol, not something the handshake can compensate for.
   The access-key id sent in the first request is the SHA-256 hash of the key, so share keys only through a trusted channel and use them promptly.
 - **Local access to the `conf/` directory:** the `.bin` files in `conf/` are encrypted with a key derived from `conf/.installation.json`,
   which is stored in the same directory. This prevents casual reading but is **not** protection against someone who can read the folder.
   Protect it with normal file permissions or disk encryption.
 - **Quickshare without `--secure`:** files shared with `--secure false` travel as plain HTTP.
+
+Accepted by design (these follow from the trust model and are not treated as vulnerabilities):
+- **Relaying a handshake.** A malicious peer can forward another node's handshake response. The relay learns no tunnel keys and cannot read or change the traffic.
+- **Addresses in LAN discovery announcements.** The announcement is signed by a peer you already trust, and the address is only a hint:
+  the daemon uses it after a signed readiness check. A trusted peer can make your daemon send that readiness request to any address on your LAN,
+  with a fixed path and body and without seeing the result.
 
 # Technical Specifications
 
