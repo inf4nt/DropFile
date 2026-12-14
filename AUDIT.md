@@ -11,7 +11,7 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 11.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 10.
 
 **Medium**
 
@@ -27,7 +27,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 11.
 - [ ] 2.3 Unauthenticated garbage requests are logged at ERROR with stack traces
 - [ ] 3.2 The chunk handler does not re-validate the shared file and follows symlinks
 - [ ] 3.3 No fsync before the atomic move; a zero-length store file is silently read as empty
-- [ ] 4.2 A HEAD request or a link-preview bot burns a single-use quickshare link
+- [x] 4.2 A HEAD request or a link-preview bot burns a single-use quickshare link
 - [ ] 4.3 `quickshare rm` and the TTL do not stop transfers in progress
 - [ ] 4.4 All chunks of a download are queued at once on a shared FIFO pool
 - [ ] 5.1 The CLI does not authenticate the daemon
@@ -129,8 +129,8 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 - **Where:** `ServerQuickShareRestController.java:42-61`. The handler is a `@GetMapping`, and Spring MVC also routes HEAD to such handlers. `quickShareStore.update` marks the link `expired` before streaming starts.
 - **Scenario:** the link is sent through a messenger or by e-mail. A link scanner sends `HEAD /s/qs/{id}`: the handler runs in full (the file is read, compressed and encrypted, and the body is discarded), the link is marked as used, and the recipient gets 404. If the scanner sends GET and the link was created with `--secure false`, the scanner also receives the file content.
-- **Status:** confirmed by code and by documented Spring MVC behavior; not reproduced.
-- **Fix:** handle HEAD explicitly (405, or headers only without consuming the link). Warn in the README that messenger previews consume single-use links.
+- **Status:** closed by documentation. Confirmed by code and by documented Spring MVC behavior; not reproduced. Handling `HEAD` separately would stop only the scanners that use `HEAD`: previews that send `GET` look the same as a person, so there is no stable fix. The README ("Quickshare", defaults) now warns that anything that opens a single-use link first uses it up and advises a multi-use link for such channels.
+- **Original suggestion (not applied):** handle HEAD explicitly (405, or headers only without consuming the link). Warn in the README that messenger previews consume single-use links (done).
 
 #### 4.3 [low] `quickshare rm` and the TTL do not stop transfers in progress
 
@@ -242,7 +242,6 @@ Current state:
 ### Regression tests for other findings
 
 - [ ] `X-Forwarded-For: 127.0.0.1` from a non-loopback address gets 404 (2.2).
-- [ ] HEAD does not consume a single-use quickshare link (4.2).
 
 ## Checked without findings
 

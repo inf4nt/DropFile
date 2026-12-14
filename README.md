@@ -401,7 +401,10 @@ Defaults:
 - **Encrypted archive:** the file is streamed as `secure-<id>.zip`, an AES-256 encrypted ZIP that contains an inner ZIP with your file.
   The archive is built on the fly, so no temporary file is written to disk.
 - **Generated password:** a random 16-character password is shown next to the QR code.
-- **Single use:** the link stops working as soon as a download starts.
+- **Single use:** the link stops working as soon as a download starts. The daemon cannot tell a person from a program, so anything that opens the link first uses it up:
+  a link preview in a messenger or e-mail client, a link scanner, an antivirus or a browser prefetch (a `HEAD` request counts too). The recipient then gets `404`.
+  If you send the link through such a channel, create a multi-use link (`--single-use false`) or send the link to the recipient in a way that does not open it.
+  With `--secure false` such a program also receives the file; with the default `--secure true` it receives only the encrypted archive.
 - **Short lifetime:** every link, single-use or not, expires **10 minutes** after it is created. Links are kept in memory, so they also disappear when the daemon stops.
 
 Keep in mind that the link itself travels over plain HTTP unless you use HTTPS (for example through a Cloudflare Tunnel).
