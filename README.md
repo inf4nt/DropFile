@@ -122,7 +122,7 @@ What it does **not** protect against, or protects only partly:
   The access-key id sent in the first request is the SHA-256 hash of the key, so share keys only through a trusted channel and use them promptly.
 - **Local access to the `conf/` directory:** the `.bin` files in `conf/` are encrypted with a key derived from `conf/.installation.json`,
   which is stored in the same directory. This prevents casual reading but is **not** protection against someone who can read the folder.
-  Protect it with normal file permissions or disk encryption.
+  Protect it with normal file permissions or disk encryption. See "Unrestricted `conf/`" under "Accepted by design" below.
 - **Quickshare without `--secure`:** files shared with `--secure false` travel as plain HTTP.
 - **Denial of service:** the daemon is built to run on one CPU and 256 MB, and its rate limiter is a fuse for that, not a defense against an attacker.
   It is a set of global semaphores (4 for handshake requests, 20 for the tunnel, 20 for quickshare downloads; `dropfile.daemon.server.servlet.rate-request.*`).
@@ -136,6 +136,20 @@ Accepted by design (these follow from the trust model and are not treated as vul
 - **Addresses in LAN discovery announcements.** The announcement is signed by a peer you already trust, and the address is only a hint:
   the daemon uses it after a signed readiness check. A trusted peer can make your daemon send that readiness request to any address on your LAN,
   with a fixed path and body and without seeing the result.
+- **Unrestricted `conf/` and a copyable installation.** `conf/` and its files get the default permissions of the process (the umask on Linux and macOS,
+  the inherited ACL on Windows), and the key that decrypts the `.bin` files comes from `conf/.installation.json` in the same directory.
+  Whoever can read the folder, or gets a copy of it, has a working installation: the node identity, the trust relations and the daemon token come with it.
+  This is a deliberate choice:
+  - **Simplicity.** There is no password and nothing to set up: copy the folder and run. This is the main goal of the project.
+  - **Threat model.** DropFile exchanges files; it is not a store for high-value secrets such as wallet keys. Someone who has access to your operating system as you, or as root,
+    can already read the files you would share, so the daemon gives them nothing new. Malware or root on the machine is out of scope.
+  - **Cost.** A real fix needs platform-specific code (several implementations behind an interface), a fallback for systems without a secret store (Termux, Docker, a server without a desktop session)
+    and a way to move an installation to another machine. That is more code and more modes to maintain than the threat justifies.
+  - **How it could be fixed.** Keep the seed (the UUID the key is derived from) in the secret store of the operating system instead of `.installation.json`:
+    Credential Manager (DPAPI) on Windows, Keychain on macOS, Secret Service (libsecret) on Linux. A copied folder would then be useless on another machine.
+    On Linux and macOS, `0600` on the files and `0700` on `conf/` would also keep other users out, but they do not help against a copied folder and do not exist on Windows.
+  - **Classification.** CWE-276 (Incorrect Default Permissions). By a rough CVSS 3.1 estimate (`AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:L/A:N`) it is about 6.1 in the worst case,
+    a multi-user machine with a readable folder; on a personal computer, a phone or Docker the real risk is close to zero. This is the maintainer's estimate, not an official score.
 
 # Technical Specifications
 

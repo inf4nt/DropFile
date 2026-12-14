@@ -11,12 +11,12 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 1, low 11.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 11.
 
 **Medium**
 
 - [x] 2.1 Rate-limit permits are taken before authentication and before the body is read
-- [ ] 3.1 `conf/` and store files get default permissions, and a per-file `chmod` is lost on the next write
+- [x] 3.1 `conf/` and store files get default permissions, and a per-file `chmod` is lost on the next write
 - [x] 4.1 `download kill` and `kill-all` delete completed downloads, and through a stale entry a foreign file
 
 **Low**
@@ -97,8 +97,8 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Problem:** directories and files are created with `Files.createDirectories` and `Files.createFile` without attributes, so they get the process umask or the ACL inherited from the parent. Every store write creates a new temporary file with default permissions and moves it over the old one, so `chmod 600` on a single file disappears with the next write: `.daemon.bin` is rewritten on every start, `.trustin.bin` and `.trustout.bin` on every pairing. The README advice "Protect it with normal file permissions" (`README.md:122`) works only if the directory itself is restricted.
 - **Scenario:** a multi-user Linux host with umask 022, and the bundle unpacked into `/opt/dropfile` or into a 0755 home directory. `conf/` gets 0755 and the files 0644. User B reads `.installation.json` and `.daemon.bin`, derives the key, decrypts the token and calls `http://127.0.0.1:18181/api/...`; the loopback check passes because B is on the same host. B then creates a quickshare for user A's files and downloads them through `/s/qs/{id}` with A's permissions. On Windows, a bundle unpacked into `C:\dropfile` inherits Modify for Authenticated Users from `C:\`, so other users can also write to `conf/`, for example replace `download.entries.json`: the daemon deletes the `temporaryFile` paths listed there at startup.
 - **Not the documented limitation:** the known limitation is that the encryption of files in `conf/` is obfuscation. This finding is that the code makes the directory readable to other users by default and undoes per-file protection.
-- **Status:** the permission handling is confirmed by code. Exploitation depends on the host: it needs a multi-user machine and a path other users can reach. The Windows part is an assumption.
-- **Fix:** create `conf/` with 0700, and files and temporary files with 0600 (`PosixFilePermissions.asFileAttribute`); on Windows, set an owner-only ACL. Warn at startup when the directory is accessible to the group or to others.
+- **Status:** closed as accepted by design (CWE-276). The permission handling is confirmed by code, and exploitation needs a multi-user machine and a path other users can reach. The maintainer chose not to fix it: the project is "copy the folder and run", and its threat model excludes an attacker with access to the operating system, who already has the user's files. The reasons, the possible fix and the classification are in `README.md`, "Accepted by design".
+- **Original suggestion (not applied):** create `conf/` with 0700, and files and temporary files with 0600 (`PosixFilePermissions.asFileAttribute`); on Windows, set an owner-only ACL. Warn at startup when the directory is accessible to the group or to others. It works only on POSIX file systems, and the effect on inherited ACL entries on Windows was not verified. The alternative named in the README is to keep the seed in the secret store of the OS.
 
 #### 3.2 [low] The chunk handler does not re-validate the shared file and follows symlinks
 
