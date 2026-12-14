@@ -29,6 +29,7 @@ import javax.crypto.SecretKey;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
+import java.security.MessageDigest;
 import java.security.PublicKey;
 import java.time.Duration;
 import java.time.Instant;
@@ -162,6 +163,15 @@ public class ApiHandshakeFacade {
             if (!requestId.equals(responsePayload.requestId())) {
                 throw new SecurityException("Handshake response id mismatch! Expected %s, got %s"
                         .formatted(requestId, responsePayload.requestId()));
+            }
+
+            // The node keys must belong to this exchange: the node identity key vouches for the server's
+            // per-peer RSA key (it signs the whole response) and for our own DH key from the request.
+            if (!MessageDigest.isEqual(nodeKeysPayload.serverPublicKeyRSA(), responsePayload.publicKeyRSA())) {
+                throw new SecurityException("Node keys are not bound to the server RSA key of this handshake");
+            }
+            if (!MessageDigest.isEqual(nodeKeysPayload.clientPublicKeyDH(), dhKeyPair.getPublic().getEncoded())) {
+                throw new SecurityException("Node keys are not bound to the client DH key of this handshake");
             }
 
             byte[] sessionRawKey = CryptoECDH.getSecretKey(

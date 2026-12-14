@@ -36,9 +36,18 @@ public record HandshakeResponseDTO(byte[] payload,
         }
     }
 
-    public record NodeKeysPayload(byte[] publicKey) {
+    /**
+     * Signed by the node identity key. Besides the node public key it carries the per-exchange values that bind it to
+     * this handshake: the server's per-peer RSA public key (which signs the whole response payload) and the client's
+     * DH public key from the request (fresh for every handshake).
+     */
+    public record NodeKeysPayload(byte[] publicKey,
+                                  byte[] serverPublicKeyRSA,
+                                  byte[] clientPublicKeyDH) {
         public NodeKeysPayload {
             Objects.requireNonNull(publicKey, "publicKey must not be null");
+            Objects.requireNonNull(serverPublicKeyRSA, "serverPublicKeyRSA must not be null");
+            Objects.requireNonNull(clientPublicKeyDH, "clientPublicKeyDH must not be null");
         }
     }
 }

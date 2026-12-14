@@ -109,7 +109,9 @@ public class HandshakeFacade {
         byte[] serverSalt = CommonUtils.nonce16();
 
         HandshakeResponseDTO.NodeKeysPayload nodeKeysPayload = new HandshakeResponseDTO.NodeKeysPayload(
-                nodeIdentityStore.getRequired().publicKey()
+                nodeIdentityStore.getRequired().publicKey(),
+                rsaKeyPair.getPublic().getEncoded(),
+                requestPayload.publicKeyDH()
         );
         byte[] nodeKeysPayloadBytes = objectMapper.writeValueAsBytes(nodeKeysPayload);
         HandshakeResponseDTO.NodeKeys nodeKeys = new HandshakeResponseDTO.NodeKeys(

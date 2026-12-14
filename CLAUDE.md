@@ -39,7 +39,7 @@ Two Spring Boot applications share two libraries:
   
   The CLI uses only the secret and seed stores, to read the daemon token.
 - **dropfile-daemon**: a long-running HTTP server (virtual threads, port 18181).
-- **dropfile-cli**: a picocli + Spring Boot client (`dropf`). All daemon calls go through `client/DaemonClient`. Commands live under `command/`, grouped as `connections`, `daemon` and `quickshare`; `RootCommand` also exposes `start`/`status`/`shutdown` shortcuts. Global options (`--live`, `--list`, `--table`, `--stacktrace`, `--ignore-error`) are added to every command at runtime in `DropFileCliCommandLineRunner`. The `command/tui/` directories are empty; there is no TUI yet.
+- **dropfile-cli**: a picocli + Spring Boot client (`dropf`). All daemon calls go through `client/DaemonClient`. Commands live under `command/`, grouped as `connections`, `daemon` and `quickshare`; `RootCommand` also exposes `start`/`status`/`shutdown` shortcuts. Global options (`--live`, `--list`, `--table`, `--stacktrace`, `--ignore-error`, `-y` for auto confirmation) are added to every command at runtime in `DropFileCliCommandLineRunner`. There is no TUI yet.
 
 ### Daemon HTTP surface: two planes
 
@@ -98,7 +98,7 @@ Daemon tests run with Mockito as a `-javaagent` (configured in the module's sure
 
 When you test the CLI by hand or in scripts, pass `--list` to commands that print data (for example `dropf quickshare ls --list`) to get a list of JSON objects. The default table wraps long values such as quickshare ids across several lines, so searching it for a full id fails. `--table` is the table form; every data-printing command has both options.
 
-Test coverage is thin (about 20 test classes, mostly in `dropfile-common` and `dropfile-daemon`). The handshake, `DefaultTunnelDispatcher` and `ReplyAttackGuard` need negative-case tests most: tampered payloads, replays, expired sessions.
+Test coverage is thin (about 25 test classes, only in `dropfile-common` and `dropfile-daemon`). The handshake, `DefaultTunnelDispatcher` and `ReplyAttackGuard` need negative-case tests most: tampered payloads, replays, expired sessions.
 
 ## Documentation
 

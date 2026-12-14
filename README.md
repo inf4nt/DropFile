@@ -212,7 +212,7 @@ $ ~/dropfile/bin/dropf
 ```
 3. Run `dropf`. Without arguments it prints system information, the CLI configuration, and the list of commands:
 ```
-Usage: dropf [-hV] [--ignore-error] [--list] [--live] [--stacktrace] [--table]
+Usage: dropf [-hVy] [--ignore-error] [--list] [--live] [--stacktrace] [--table]
              [COMMAND]
   -h, --help           Show this help message and exit.
       --ignore-error   Continue --live polling even if the command encounters
@@ -222,6 +222,7 @@ Usage: dropf [-hV] [--ignore-error] [--list] [--live] [--stacktrace] [--table]
       --stacktrace     Show detailed information about error
       --table          Print result as a table
   -V, --version        Print version information and exit.
+  -y                   Auto confirmation
 Commands:
   connections, c  Connections commands
   daemon, d       Daemon commands
