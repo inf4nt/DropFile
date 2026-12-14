@@ -124,6 +124,12 @@ What it does **not** protect against, or protects only partly:
   which is stored in the same directory. This prevents casual reading but is **not** protection against someone who can read the folder.
   Protect it with normal file permissions or disk encryption.
 - **Quickshare without `--secure`:** files shared with `--secure false` travel as plain HTTP.
+- **Denial of service:** the daemon is built to run on one CPU and 256 MB, and its rate limiter is a fuse for that, not a defense against an attacker.
+  It is a set of global semaphores (4 for handshake requests, 20 for the tunnel, 20 for quickshare downloads; `dropfile.daemon.server.servlet.rate-request.*`).
+  Every request takes a permit, including invalid and unauthenticated ones, and a request that stalls holds its permit until it ends (up to 30 seconds for handshake and tunnel requests, up to 24 hours for quickshare downloads).
+  Anyone who can reach the port can hold all permits, so pairing, tunnel requests or quickshare downloads get `429`, or all connections (`server.tomcat.max-connections`, 80 by default), and then the local CLI cannot connect either.
+  If you expose the port to the internet, put a reverse proxy, a firewall or Cloudflare with rate-limiting and WAF rules in front of it.
+  A "verify you are human" challenge does not work here, because daemons and `curl` clients cannot pass it.
 
 Accepted by design (these follow from the trust model and are not treated as vulnerabilities):
 - **Relaying a handshake.** A malicious peer can forward another node's handshake response. The relay learns no tunnel keys and cannot read or change the traffic.

@@ -11,11 +11,11 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 13.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 1, low 11.
 
 **Medium**
 
-- [ ] 2.1 Rate-limit permits are taken before authentication and before the body is read
+- [x] 2.1 Rate-limit permits are taken before authentication and before the body is read
 - [ ] 3.1 `conf/` and store files get default permissions, and a per-file `chmod` is lost on the next write
 - [x] 4.1 `download kill` and `kill-all` delete completed downloads, and through a stale entry a foreign file
 
@@ -33,8 +33,8 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 13.
 - [ ] 5.1 The CLI does not authenticate the daemon
 - [ ] 5.2 Peer-supplied strings reach the terminal without control-character filtering
 - [ ] 5.3 Secrets are passed as command-line arguments
-- [ ] 6.1 A UDP datagram flood can starve HTTP handling
-- [ ] 6.2 The replay-protection map grows between purges
+- [x] 6.1 A UDP datagram flood can starve HTTP handling
+- [x] 6.2 The replay-protection map grows between purges
 
 Missing negative tests have their own checklist under [Missing negative tests](#missing-negative-tests).
 
@@ -70,8 +70,8 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Where:** `GlobalRateLimitingFilter.java:67`. The body is read later, inside `WebAsyncTask` (`ServerHandshakeRestController.java:38`, `ServerTunnelRestController.java:44`).
 - **Problem:** the filter takes a permit from a global semaphore (4 for the handshake endpoints, 20 for the tunnel, 20 for quickshare) as soon as a request arrives. The permit is released only when the async request completes, which for a stalled body means after `spring.mvc.async.request-timeout` (30 s).
 - **Scenario:** an attacker opens 4 connections to `POST /s/h/r` with `Content-Length: 100000` and sends no body. All 4 handshake permits stay taken for about 30 s, and legitimate `/s/h`, `/s/h/s` and `/s/h/r` requests get 429. Repeating this every 30 s keeps pairing and session renewal down. 20 such connections to `/s/t` return 429 for the whole tunnel, for every peer. Anyone who can reach the port can do this, including from the internet when the port is exposed or behind a Cloudflare Tunnel. With `server.tomcat.max-connections=80` the attacker can also exhaust the port itself, and then the local CLI cannot connect either.
-- **Status:** confirmed by code.
-- **Fix:** add per-IP limits, and read and validate the body with a short timeout before taking a shared permit.
+- **Status:** closed by documentation. The limiter is a fuse that keeps one CPU from being overloaded by honest bursts; it counts every request on purpose, and deliberate overload is accepted (`specs/rate-limiter-is-a-fuse.md`, README "Security model and limitations").
+- **Original suggestion (not applied):** add per-IP limits, and read and validate the body with a short timeout before taking a shared permit. Per-IP limits do not work behind a Cloudflare Tunnel, where every request comes from loopback.
 
 #### 2.2 [low] `X-Forwarded-For` bypasses the loopback check if forward headers get enabled
 
@@ -137,7 +137,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Where:** `ServerQuickShareRestController.java:44-63`: the handler takes a snapshot of the entry, and the streaming code (`:91-240`) never checks the store again. The `WebAsyncTask` timeout is `dropfile.daemon.quickshare.async.request-timeout` (24 h), and the quickshare permit in `GlobalRateLimitingFilter` (20 in total) is held all that time.
 - **Scenario 1:** a multi-use link to a folder went to a group chat. The owner realizes it is the wrong folder and runs `quickshare rm`. Downloads that already started run to the end.
 - **Scenario 2:** someone with a multi-use link opens 20 slowly reading connections within the 10-minute TTL. Every other quickshare download on the node then gets 429 for up to 24 hours.
-- **Status:** the snapshot and the timeout are confirmed by code. How long a slow reader can hold a permit is an assumption: it depends on how Tomcat's write timeout behaves.
+- **Status:** the snapshot and the timeout are confirmed by code. Scenario 1 stays open. Scenario 2 (slow readers holding permits) is accepted as deliberate overload (`specs/rate-limiter-is-a-fuse.md`).
 - **Fix:** keep a registry of active transfers and close their streams on `rm`. Shorten the timeout or enforce a minimum transfer rate. Add a per-IP quickshare limit.
 
 #### 4.4 [low] All chunks of a download are queued at once on a shared FIFO pool
@@ -180,15 +180,15 @@ Missing negative tests have their own checklist under [Missing negative tests](#
   - `DiscoveryMulticastListener.java:51`, `:64-71` and `:86-91`: every datagram is parsed as JSON and its RSA signature is verified, including datagrams with the node's own fingerprint, where the result of the verification is thrown away.
   - `release/unix/dropfd:15,23`: the launcher sets `-XX:ActiveProcessorCount=1` by default, so all virtual threads share one carrier thread. HTTP requests run on virtual threads too (`application.properties:4`), and multicast is on by default (`application.properties:50`).
 - **Scenario:** an attacker on the same network, or on the internet if UDP 19180 is reachable, keeps sending datagrams with the node's fingerprint (announcements broadcast it in clear text) and a random signature. While datagrams are queued, `receive()` never parks, so request threads (CLI, peers, quickshare) get no CPU for as long as the flood lasts.
-- **Status:** assumption. The mechanism is visible in the code, but the starvation and the packet rate it needs were not measured. If a measurement confirms it, raise it to medium.
-- **Fix:** run the receiver on a platform thread; drop datagrams with the node's own fingerprint without verifying them; check the timestamp and a per-source rate before RSA; ignore datagrams from non-local sources.
+- **Status:** closed as accepted. It is the same class as 2.1: deliberate overload is not defended against (`specs/rate-limiter-is-a-fuse.md`). The starvation was never measured.
+- **Original suggestion (not applied):** run the receiver on a platform thread; drop datagrams with the node's own fingerprint without verifying them; check the timestamp and a per-source rate before RSA; ignore datagrams from non-local sources.
 
 #### 6.2 [low] The replay-protection map grows between purges
 
 - **Where:** `ReplyAttackGuard.java:39` and `:111-116`. `purge()` (`:105-109`) runs only from the garbage collector, every 5 minutes (`dropfile.daemon.gc.rate.interval`, `application.properties:36`), although an entry needs to live only about 70 s.
 - **Scenario:** a trusted peer sends cheap commands over 20 parallel connections. Every accepted request leaves an entry of about 200 bytes that lives up to about 6 minutes. At 3,000–5,000 requests per second that is 200–380 MB, more than the default 256 MB heap, and the daemon dies with `OutOfMemoryError`. An unauthenticated attacker cannot do this: an entry is created only after decryption or signature verification succeeds (confirmed by code on every path).
-- **Status:** assumption; the request rate was not measured.
-- **Fix:** purge as part of insertion (for example in time buckets), cap the map size, and add a per-fingerprint request limit.
+- **Status:** closed as accepted. Only a trusted peer can fill the map, and deliberate overload is not defended against (`specs/rate-limiter-is-a-fuse.md`). The request rate was never measured.
+- **Original suggestion (not applied):** purge as part of insertion (for example in time buckets), cap the map size, and add a per-fingerprint request limit.
 
 ## Minor notes
 
