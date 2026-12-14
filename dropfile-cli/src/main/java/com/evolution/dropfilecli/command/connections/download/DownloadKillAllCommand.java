@@ -9,7 +9,7 @@ import java.net.http.HttpResponse;
 @Component
 @CommandLine.Command(
         name = "kill-all",
-        description = "Kill(stop and remove) all download processes",
+        description = "Kill(stop and remove file) all download processes",
         customSynopsis = {
                 "dropf connections download kill-all"
         },

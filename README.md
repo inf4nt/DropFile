@@ -319,6 +319,18 @@ $ dropf connections download ls
 ```
 Downloaded files are saved to `dropfile/downloads/`.
 
+#### Stopping a download and removing its file
+A download cannot be resumed, so a stopped download has no use. `kill` and `kill-all` stop a download **and remove its file**:
+```
+$ dropf connections download kill <operation-id>
+$ dropf connections download kill-all
+```
+- **Cancel a running download:** `kill <operation-id>` stops it and removes the partial data. Operation ids come from `download ls` and may be given as a prefix.
+- **Clear the history:** `kill` and `kill-all` are the only way to remove entries from the download history. They remove the entry and delete the file at its destination path, **even when the download has already completed**. To keep a downloaded file, do not kill its operation.
+- **Clear everything:** `kill-all` stops every running download and deletes the files of all history entries, completed ones included. There is no trash.
+
+`kill` deletes whatever is at the operation's destination path. If you deleted a downloaded file and later put another file with the same name there, `kill` of the old operation removes the new file.
+
 # 🌐 Public Internet Routing (Cloudflare Tunnel)
 
 Two daemons behind NAT or firewalls usually cannot reach each other directly. Instead of forwarding ports on your router,

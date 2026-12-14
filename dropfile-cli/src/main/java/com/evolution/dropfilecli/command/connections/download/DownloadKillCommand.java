@@ -11,7 +11,7 @@ import java.util.Set;
 @Component
 @CommandLine.Command(
         name = "kill",
-        description = "Kill(stop and remove) download processes",
+        description = "Kill(stop and remove file) download processes",
         customSynopsis = {
                 "dropf connections download kill <ids>",
                 "dropf connections download kill one two three"

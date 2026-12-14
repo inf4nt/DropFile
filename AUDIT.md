@@ -11,13 +11,13 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 3, low 13.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 13.
 
 **Medium**
 
 - [ ] 2.1 Rate-limit permits are taken before authentication and before the body is read
 - [ ] 3.1 `conf/` and store files get default permissions, and a per-file `chmod` is lost on the next write
-- [ ] 4.1 `download kill` and `kill-all` delete completed downloads, and through a stale entry a foreign file
+- [x] 4.1 `download kill` and `kill-all` delete completed downloads, and through a stale entry a foreign file
 
 **Low**
 
@@ -119,11 +119,11 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 #### 4.1 [medium] `download kill` and `kill-all` delete completed downloads, and through a stale entry a foreign file
 
-- **Where:** `FileDownloadOrchestrator.java:242-262` (`killAll` collects every key in the store, COMPLETED included), `:204-240` (`kill`), `:264-288` (`deleteFilesBatch` calls `Files.deleteIfExists` on `destinationFile`). The CLI describes the command as "Kill(stop and remove) all download processes" (`DownloadKillAllCommand.java:12`), and the README says nothing about deleting files. Both commands ask for confirmation, but the prompt says only "Operation requires confirmation" (`AbstractCommandHttpHandler.java:169`) and does not mention files.
+- **Where:** `FileDownloadOrchestrator.java:242-262` (`killAll` collects every key in the store, COMPLETED included), `:204-240` (`kill`), `:264-288` (`deleteFilesBatch` calls `Files.deleteIfExists` on `destinationFile`). When the audit was written, the CLI described the command as "Kill(stop and remove) all download processes" (`DownloadKillAllCommand.java:12`), and the README said nothing about deleting files; both are fixed now (see Status). Both commands ask for confirmation, but the prompt says only "Operation requires confirmation" (`AbstractCommandHttpHandler.java:169`) and does not mention files.
 - **Scenario A:** `downloads/` holds 30 files from completed downloads. The user wants to cancel one running download and runs `dropf connections download kill-all`. All 30 files are deleted permanently; there is no trash.
 - **Scenario B:** operation A downloaded `report.pdf` (COMPLETED). The user deleted the file and later downloaded a new version with the same name (operation B), or put a file of their own there. `download kill A`, run to clean up the history, deletes the current `report.pdf`, which has nothing to do with operation A.
-- **Status:** confirmed by code.
-- **Fix:** for COMPLETED entries remove only the history entry, and delete files only with an explicit flag such as `--delete-files`. Before deleting, check that the file at the path is the same one (size, mtime or the hash from the entry).
+- **Status:** closed by documentation. The behavior is intended: a download cannot be resumed, and `kill` is the only way to clear the history, so it removes the entry and the file together, completed or not. The README and the command descriptions now say so (`specs/download-kill-removes-files.md`).
+- **Original suggestion (not applied):** for COMPLETED entries remove only the history entry, and delete files only with an explicit flag such as `--delete-files`. Before deleting, check that the file at the path is the same one (size, mtime or the hash from the entry).
 
 #### 4.2 [low] A HEAD request or a link-preview bot burns a single-use quickshare link
 
@@ -243,7 +243,6 @@ Current state:
 
 - [ ] `X-Forwarded-For: 127.0.0.1` from a non-loopback address gets 404 (2.2).
 - [ ] HEAD does not consume a single-use quickshare link (4.2).
-- [ ] `kill` does not delete completed or foreign files (4.1).
 
 ## Checked without findings
 
