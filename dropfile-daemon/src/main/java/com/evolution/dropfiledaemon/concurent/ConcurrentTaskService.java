@@ -12,11 +12,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Objects;
+import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Function;
 
 @Component
 public class ConcurrentTaskService {
@@ -24,6 +22,8 @@ public class ConcurrentTaskService {
     private final ExecutorService executorService;
 
     private final ExecutorService downloadProcedureExecutorService;
+
+    private final int downloadProcedureWindowSize;
 
     @Autowired
     public ConcurrentTaskService(DaemonApplicationProperties daemonApplicationProperties) {
@@ -33,6 +33,7 @@ public class ConcurrentTaskService {
     public ConcurrentTaskService(int downloadProcedureThreadSize) {
         this.executorService = Executors.newVirtualThreadPerTaskExecutor();
         this.downloadProcedureExecutorService = Executors.newFixedThreadPool(downloadProcedureThreadSize, Thread.ofVirtual().factory());
+        this.downloadProcedureWindowSize = downloadProcedureThreadSize;
     }
 
     @EventListener(ContextClosedEvent.class)
@@ -41,58 +42,74 @@ public class ConcurrentTaskService {
         downloadProcedureExecutorService.shutdownNow();
     }
 
-    public void executeFailFastDownloadProcedure(Collection<VoidCallable> callables) throws ExecutionException {
-        if (CollectionUtils.isEmpty(callables)) {
+    /**
+     * Runs {@code tasksSize} tasks on the shared download pool. The task with the given index is requested from
+     * {@code taskFactory} only when it is about to be queued: the indexes go in ascending order, once each,
+     * from the calling thread. At most {@code downloadProcedureWindowSize} tasks of one call are queued or
+     * running at any moment, so one huge download neither holds an object per chunk nor fills the shared FIFO
+     * queue, and the other downloads do not wait for all of its tasks.
+     */
+    public void executeFailFastDownloadProcedure(int tasksSize,
+                                                 Function<Integer, VoidCallable> taskFactory) throws ExecutionException {
+        if (tasksSize <= 0) {
             return;
         }
 
-        CountDownLatch countDownLatch = new CountDownLatch(callables.size());
-
-        List<CallableCancelable<Void>> callableCancelableList = callables.stream()
-                .map(it -> it.toCallable())
-                .map(it -> new CallableCancelable<>(
-                        it,
-                        new CallableCancelable.SingleActionCountDownLatchCallableCancelableMiddleware(
-                                countDownLatch
-                        )
-                ))
-                .toList();
-
+        CountDownLatch countDownLatch = new CountDownLatch(tasksSize);
         CompletionService<Void> completionService = new ExecutorCompletionService<>(downloadProcedureExecutorService);
+        Map<Future<Void>, CallableCancelable<Void>> inFlight = new IdentityHashMap<>();
 
-        List<Future<Void>> futures = new ArrayList<>(callables.size());
+        int taken = 0;
+        int completed = 0;
         ExecutionException executionException = null;
 
-        for (CallableCancelable<Void> callable : callableCancelableList) {
-            Future<Void> future;
-            try {
-                future = completionService.submit(callable);
-            } catch (RuntimeException e) {
-                executionException = new ExecutionException(e.getMessage(), e);
-                break;
-            }
-            futures.add(future);
-        }
-
-        if (executionException == null) {
-            for (int i = 0; i < futures.size(); i++) {
+        while (executionException == null && completed < tasksSize) {
+            while (executionException == null && taken < tasksSize && inFlight.size() < downloadProcedureWindowSize) {
+                CallableCancelable<Void> callable;
                 try {
-                    completionService.take().get();
-                } catch (InterruptedException e) {
+                    callable = new CallableCancelable<>(
+                            taskFactory.apply(taken).toCallable(),
+                            new CallableCancelable.SingleActionCountDownLatchCallableCancelableMiddleware(
+                                    countDownLatch
+                            )
+                    );
+                } catch (RuntimeException e) {
                     executionException = new ExecutionException(e.getMessage(), e);
                     break;
-                } catch (ExecutionException e) {
-                    executionException = e;
-                    break;
-                } catch (CancellationException _) {
-
                 }
+                taken++;
+                try {
+                    inFlight.put(completionService.submit(callable), callable);
+                } catch (RuntimeException e) {
+                    callable.cancel();
+                    executionException = new ExecutionException(e.getMessage(), e);
+                }
+            }
+
+            if (executionException != null) {
+                break;
+            }
+
+            try {
+                Future<Void> future = completionService.take();
+                inFlight.remove(future);
+                completed++;
+                future.get();
+            } catch (InterruptedException e) {
+                executionException = new ExecutionException(e.getMessage(), e);
+            } catch (ExecutionException e) {
+                executionException = e;
+            } catch (CancellationException _) {
+
             }
         }
 
         if (executionException != null) {
-            futures.forEach(it -> it.cancel(true));
-            callableCancelableList.forEach(it -> it.cancel());
+            inFlight.keySet().forEach(it -> it.cancel(true));
+            inFlight.values().forEach(it -> it.cancel());
+            for (int i = taken; i < tasksSize; i++) {
+                countDownLatch.countDown();
+            }
         }
 
         List<InterruptedException> interruptedExceptions = awaitUninterruptibly(() -> countDownLatch.await());
@@ -104,6 +121,7 @@ public class ConcurrentTaskService {
             throw result;
         }
     }
+
 
     public <V> V invokeAny(Collection<Callable<V>> callables, Duration timeout) throws ExecutionException {
         Objects.requireNonNull(timeout, "timeout must not be null");

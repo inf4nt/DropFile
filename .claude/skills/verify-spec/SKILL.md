@@ -55,6 +55,8 @@ Gives independent feedback on finished work. The reviewers start with a clean co
 
    Overall is PASS only when both reviewers return PASS. Keep the reviewers' evidence (`path:line`); do not drop findings because they seem unimportant.
 
+   **Blocking rule: documents name only code that exists.** Specs and documentation describe the current state. If either reviewer reports a file, class, method, property, command, endpoint or test named in a document that does not exist in the working tree, Overall is FAIL, each of them is a "Must fix" item (put them first), and the work is blocked: do not report it as done, do not move to other work, and do not offer a commit message until they are fixed. There are no exceptions: a name that does not exist is an error also when the text calls it removed, replaced, experimental, planned or out of scope. Fix it by rewriting the text to describe the final state, or without the missing identifier, or by creating the artifact if the document requires it, then run this skill again. Do not add "before and after" notes to a spec to explain what was tried.
+
 5. **Fix and re-run.** Fix the "Must fix" items in the code, tests, documentation or spec (in English, as the repository requires),
    then run this skill again. Repeat until Overall is PASS. Do not mark the work done while any Must fix item is open,
    and do not argue a finding away without evidence from the code. If you believe a finding is wrong, show the `path:line` that proves it and tell the user.

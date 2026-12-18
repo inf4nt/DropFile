@@ -22,7 +22,7 @@ Reasoning:
 
 | # | Requirement |
 |---|---|
-| K1 | `kill <ids>` stops the matching running downloads, removes their entries from the download history (`download.entries.json`) and tries to delete `destinationFile` of every removed entry, whatever its status (`DOWNLOADING`, `COMPLETED`, `ERROR`, `STOPPED`). |
+| K1 | `kill <ids>` stops the matching running downloads, removes their entries from the download history (`download.entries.json`) and tries to delete `destinationFile` of every removed entry, whatever its status. |
 | K2 | `kill-all` does the same for every running download and every history entry. |
 | K3 | Data of an unfinished download is written to a temporary file. The download procedure deletes it when it ends or is stopped, and the startup cleanup deletes the leftovers of unfinished entries. The final file appears only when the download completes. So for an unfinished download `kill` leaves no file behind. |
 | K4 | A path that exists and is not a regular file is not deleted. The error is logged and the other entries are still processed (`deleteFilesBatch`). |

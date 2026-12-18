@@ -62,7 +62,7 @@ Files: `HandshakeResponseDTO`, `HandshakeFacade`, `ApiHandshakeFacade`.
 
 - `README.md`, "Cryptographic Lifecycle": the sentence about the node identity signing the node keys in the handshake response is now accurate. Leave it as it is, or add that the signature covers the server's per-peer RSA key and the client's DH key.
 - `CLAUDE.md`, "Handshake and tunnel": the trust model paragraph and the "Accepted by design" list stay. Do not add this binding to the accepted list; it is a fix, not an accepted risk.
-- `AUDIT.md`: 1.1 is marked fixed in the tracker and in its section, and the open count is low: 13.
+- `AUDIT.md`: 1.1 is marked fixed in the tracker and in its section.
 
 ## 6. Tests
 

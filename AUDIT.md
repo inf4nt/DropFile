@@ -11,7 +11,7 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 10.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 9.
 
 **Medium**
 
@@ -29,7 +29,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 10.
 - [ ] 3.3 No fsync before the atomic move; a zero-length store file is silently read as empty
 - [x] 4.2 A HEAD request or a link-preview bot burns a single-use quickshare link
 - [ ] 4.3 `quickshare rm` and the TTL do not stop transfers in progress
-- [ ] 4.4 All chunks of a download are queued at once on a shared FIFO pool
+- [x] 4.4 All chunks of a download are queued at once on a shared FIFO pool
 - [ ] 5.1 The CLI does not authenticate the daemon
 - [ ] 5.2 Peer-supplied strings reach the terminal without control-character filtering
 - [ ] 5.3 Secrets are passed as command-line arguments
@@ -142,10 +142,11 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 #### 4.4 [low] All chunks of a download are queued at once on a shared FIFO pool
 
-- **Where:** `SingleRunDownloadProcedure.java:204-211` (`.toList()` over every chunk); `ConcurrentTaskService.java:35` and `:51-75` (one shared pool of 10 threads with an unbounded queue, and a `CallableCancelable` plus a `FutureTask` per chunk). Because of this, the lazy chunk list in `FileManifestService.java:58-77` saves nothing.
+- **Where:** `SingleRunDownloadProcedure.java:200-212` (the chunk tasks are created lazily by index) and `ConcurrentTaskService.java:52-123` (one shared pool of 10 threads, with at most a window of tasks per download in it). The lazy chunk list is in `FileManifestService.java:58-77`.
 - **Scenario (confirmed by code):** the user starts downloading a large file and then a small one. The small file's chunks wait behind every chunk of the large file, and the small file sits in DOWNLOADING at 0 % for hours.
 - **Scenario (assumption, an estimate without measurement):** a 100 GB file with 512 KB chunks is 204,800 tasks of about 260 bytes, roughly 50 MB of heap per download. With up to 10 active downloads and the default 256 MB heap, 4–5 such downloads at once end in `OutOfMemoryError`.
-- **Fix:** use a bounded window of tasks, for example N workers per download that take the next chunk index from an `AtomicInteger`.
+- **Status:** fixed. A download keeps at most `thread-size` of its own tasks in the shared pool and submits the next one when one ends, so the downloads share the pool threads. The tasks are created lazily from an index, so a download no longer holds one object per chunk. The memory figure above is still an estimate: the heap was not measured before or after. See `specs/download-chunk-window.md`.
+- **Fix (applied):** a bounded window of tasks per download, equal to the pool size, instead of N workers per download: the workers would hold the shared pool threads for the whole file and the order of the queue would stay the same.
 
 ### Area 5: CLI
 
@@ -291,7 +292,7 @@ Recorded so that these parts are not re-audited from scratch.
 
 ## Not covered by this audit
 
-- **Dynamic checks.** Nothing was built or run, so these need a measurement: 1.2 (how often it cascades), 2.2, 3.3, 4.3 (how long a slow reader holds a permit), 4.4 (memory), 5.3, 6.1 and 6.2.
+- **Dynamic checks.** Nothing was built or run, so these need a measurement: 1.2 (how often it cascades), 2.2, 3.3, 4.3 (how long a slow reader holds a permit), 4.4 (the heap effect of the window), 5.3, 6.1 and 6.2.
 - **Dependencies.** Spring Boot and Tomcat, Jackson, zip4j, picocli and asciitable were not checked against CVE databases. The zip4j AES parameters were not verified.
 - **Release and Docker.** Only searched for `umask` and `chmod`. Not reviewed: `release/windows/*`, the Dockerfile and compose files, the Docker CLI wrapper, the installers.
 - **`specs/`** was not compared with the code.

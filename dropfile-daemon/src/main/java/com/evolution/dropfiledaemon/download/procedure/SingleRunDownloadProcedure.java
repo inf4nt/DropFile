@@ -1,7 +1,6 @@
 package com.evolution.dropfiledaemon.download.procedure;
 
 import com.evolution.dropfile.common.CommonUtils;
-import com.evolution.dropfile.common.function.VoidCallable;
 import com.evolution.dropfile.common.io.FileHelper;
 import com.evolution.dropfile.common.io.ThroughputMeter;
 import com.evolution.dropfiledaemon.concurent.ConcurrentTaskService;
@@ -201,14 +200,15 @@ public class SingleRunDownloadProcedure {
         try (FileChannel fileChannel = FileChannel.open(request.temporaryFilePath(),
                 StandardOpenOption.WRITE,
                 StandardOpenOption.CREATE)) {
-            List<VoidCallable> tasks = request.fileManifest().chunks()
-                    .stream()
-                    .map(chunkManifest -> (VoidCallable) () -> {
+            List<ChunkManifest> chunks = request.fileManifest().chunks();
+            concurrentTaskService.executeFailFastDownloadProcedure(
+                    chunks.size(),
+                    chunkNumber -> () -> {
+                        ChunkManifest chunkManifest = chunks.get(chunkNumber);
                         handleSingleChunk(fileChannel, chunkManifest, compressible);
                         throughputMeter.add(chunkManifest.size());
-                    })
-                    .toList();
-            concurrentTaskService.executeFailFastDownloadProcedure(tasks);
+                    }
+            );
         }
     }
 

@@ -5,18 +5,12 @@ Order of work: **this spec first, then** [api-control-plane-exposure.md](api-con
 
 ## 1. Context and problem
 
-Before this change, [docker/](../docker/) had two images and two containers:
-
-- `Dockerfile.daemon` built only the daemon, `Dockerfile.cli` built only the CLI.
-- `dropfile-daemon` listened on port `28282` (`SERVER_PORT`); `dropfile-cli` was kept alive with
-  `java -jar /app/app.jar && tail -f /dev/null`.
-- The shared volume `dropfile-daemon-share` (`/daemon-conf`) was needed so the CLI could read the token and the seed.
-- Commands ran through [dropfile-cli.docker.wrapper.sh](../docker/dropfile-cli.docker.wrapper.sh):
-  `docker exec -it dropfile-cli java -jar app.jar "$@"`.
-- The CLI reached the daemon by the name `dropfile-daemon` (`DROPFILE_DAEMON_HOST`), so the daemon saw the CLI coming from another container's address, not from loopback.
-
-That blocked restricting `/api/*` to localhost (see [api-control-plane-exposure.md](api-control-plane-exposure.md)): the daemon saw the CLI at the address of another container,
+The Docker setup in [docker/](../docker/) has to let the CLI reach the daemon from loopback.
+If the daemon and the CLI ran in two containers, the CLI would need a shared volume to read the token and the seed,
+and it would reach the daemon over a container network, so the daemon would see it at the address of another container,
 which is assigned dynamically and is not loopback.
+
+That would block restricting `/api/*` to localhost (see [api-control-plane-exposure.md](api-control-plane-exposure.md)).
 
 ## 2. Decision
 
@@ -31,7 +25,7 @@ The CLI reaches the daemon at `127.0.0.1` inside the container, and no shared vo
 | D2 | The container's main process is the daemon. When the daemon stops (including `dropf shutdown`), the container exits. |
 | D3 | The CLI runs with `docker exec` in the same container and connects to the daemon at `127.0.0.1` on the daemon port (`28282`). |
 | D4 | The CLI reads the token and the seed from the same `/daemon-conf` directory the daemon writes to. No separate shared volume for the CLI. |
-| D5 | One service in `docker-compose.yaml` and one in `docker-compose.no-mount.yaml`. No separate CLI container, no `dropfile-network`, no volume shared between services. |
+| D5 | One service in `docker-compose.yaml` and one in `docker-compose.no-mount.yaml`. No separate CLI container, no container network of its own, no volume shared between services. |
 | D6 | Port `28282` is still published to the host for peers. Mounting the share directory (`$SHARE_DIRECTORY`) works in the mount variant as before. |
 | D7 | The files in `/daemon-conf` (`.daemon.bin`, `.node.identity.bin` and `.installation.json`) survive restarts through a named volume, as before. The trust and share stores (`.trustin.bin`, `.trustout.bin`, `share.entries.json`, `download.entries.json`) live in `/app/conf` and survive `docker restart`, but not `down` or a rebuild. |
 | D8 | The wrapper script runs the CLI in this container: `docker exec -it dropfile java -jar cli.jar "$@"`. |
@@ -41,23 +35,23 @@ Out of scope: changes to the release archives (`release/`), running the CLI outs
 
 ## 4. Design
 
-- **One `docker/Dockerfile`** instead of two: a shared build stage (`common`, `store`, then `daemon` and `cli` through `mvn package`),
+- **One `docker/Dockerfile`**: a shared build stage (`common`, `store`, then `daemon` and `cli` through `mvn package`),
   and a final image `bellsoft/liberica-openjre-alpine:25` with two files, `daemon.jar` and `cli.jar`, in `/app`.
-  `ENTRYPOINT ["java", "-jar", "daemon.jar"]`. `Dockerfile.daemon` and `Dockerfile.cli` are removed.
+  `ENTRYPOINT ["java", "-jar", "daemon.jar"]`.
 - **Service environment variables** (shared by both processes; `docker exec` inherits them from the container):
   - `SERVER_PORT=28282` (daemon);
   - `DROPFILE_DAEMON_PORT=28282` (CLI; the daemon does not read this property, only the CLI does);
   - `DROPFILE_DAEMON_DAEMON-SECRETS_DIRECTORY=/daemon-conf`, `DROPFILE_DAEMON_INSTALLATION-SEED_DIRECTORY=/daemon-conf` (shared);
   - `DROPFILE_DAEMON_EXTERNAL-HOST: host.docker.internal:28282`, only in the mount variant, as before;
   - `DROPFILE_DAEMON_HOST` is not set: the CLI defaults to `127.0.0.1`.
-- **Container and service name:** `dropfile` (instead of `dropfile-daemon` and `dropfile-cli`). Decided.
+- **Container and service name:** `dropfile`. Decided.
 - **Compose:** one service, the `dropfile-daemon-share` volume only for `/daemon-conf`, `ports: 28282:28282`, and in the mount variant a read-only bind mount of `$SHARE_DIRECTORY`.
 - **CLI wrapper:** `dropfile-cli.docker.wrapper.sh` runs `docker exec -it dropfile java -jar cli.jar "$@"`.
 - **`dropf start` inside the container** is not needed: the daemon starts with the container. `dropf status` and the other commands work as before.
 
 ## 5. Tasks
 
-1. Create the single `docker/Dockerfile` and check that the image builds; remove `Dockerfile.daemon` and `Dockerfile.cli`.
+1. Create the single `docker/Dockerfile` and check that the image builds.
 2. Rewrite `docker/docker-compose.yaml` and `docker/docker-compose.no-mount.yaml` with one service.
 3. Update `docker/dropfile-cli.docker.wrapper.sh` (container name, jar name).
 4. Check `docker/build.run.sh` and `docker/down.sh`: they must refer to names that still exist.
@@ -123,7 +117,7 @@ Notes from the run:
 | `/api/*` from the host through port `28282` | `404` | `404` |
 | T4 restart | not run | `.installation.json` checksum unchanged, `status` succeeded |
 | T5 `shutdown` | not run | the container exited (code 0) |
-| T6 `down.sh` | not run | container and network removed |
+| T6 `down.sh` | not run | container removed |
 
 Not verified: the wrapper `dropfile-cli.docker.wrapper.sh` (it uses `-it`, and there is no TTY in the test environment), T7 (another machine on the LAN), and `build.run.sh` as a whole (it asks for interactive input).
 

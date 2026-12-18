@@ -30,7 +30,7 @@ public class ConcurrentTaskServiceTest {
 
     @Test
     void executeFailFast_EmptyCollection_DoesNothing() throws ExecutionException {
-        underTest.executeFailFastDownloadProcedure(List.of());
+        executeFailFastDownloadProcedure(List.of());
     }
 
     @Test
@@ -43,7 +43,7 @@ public class ConcurrentTaskServiceTest {
             tasks.add(executed::incrementAndGet);
         }
 
-        underTest.executeFailFastDownloadProcedure(tasks);
+        executeFailFastDownloadProcedure(tasks);
 
         assertThat(executed.get(), is(taskCount));
     }
@@ -138,7 +138,7 @@ public class ConcurrentTaskServiceTest {
 
         ExecutionException exception = assertThrows(
                 ExecutionException.class,
-                () -> underTest.executeFailFastDownloadProcedure(tasks)
+                () -> executeFailFastDownloadProcedure(tasks)
         );
 
         assertThat(exception.getCause(), isA(RuntimeException.class));
@@ -273,7 +273,7 @@ public class ConcurrentTaskServiceTest {
 
         ExecutionException exception = assertThrows(
                 ExecutionException.class,
-                () -> underTest.executeFailFastDownloadProcedure(List.of(() -> {
+                () -> executeFailFastDownloadProcedure(List.of(() -> {
                     throw original;
                 }))
         );
@@ -864,7 +864,7 @@ public class ConcurrentTaskServiceTest {
     ) {
         Thread callerThread = Thread.ofVirtual().start(() -> {
             try {
-                underTest.executeFailFastDownloadProcedure(tasks);
+                executeFailFastDownloadProcedure(tasks);
             } catch (Throwable throwable) {
                 thrown.set(throwable);
                 if (interruptRestored != null) {
@@ -876,5 +876,10 @@ public class ConcurrentTaskServiceTest {
         });
 
         return callerThread;
+    }
+
+    private void executeFailFastDownloadProcedure(Collection<VoidCallable> callables) throws ExecutionException {
+        List<VoidCallable> list = List.copyOf(callables);
+        underTest.executeFailFastDownloadProcedure(list.size(), list::get);
     }
 }

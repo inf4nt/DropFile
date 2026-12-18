@@ -25,6 +25,11 @@ The prompt gives the path of one spec in `specs/`. If it does not, stop and say 
    - **DEVIATES**: the code does something different from the spec; say how.
 4. Check the spec's own claims about itself against reality: "Status", counts of tests, lists of changed files, "updated" notes for documentation, "not verified" lists. Report any claim you can show to be false. Do not run the full build; if a claim needs a test run to verify, mark it UNVERIFIED and say which command would verify it.
 5. Look for behavior that the code has but the spec does not mention and that touches the same area (extra branches, extra properties, extra endpoints). Report it as EXTRA.
+6. **Existence check (blocker, no exceptions).** A spec describes the final state only. Collect every code artifact of this repository that the spec names: file paths, classes, interfaces, methods, constructors, properties (`dropfile.daemon...`), CLI commands and options, endpoints, constants, test classes and test methods. Use Glob and Grep to confirm that each one exists in the working tree under exactly that name and signature (a method with the described parameters, a property in `application.properties`, a file at the given path).
+   - A name that does not exist, or exists under another name or signature, is a **blocker**, wherever it appears in the spec (requirements, design, tests, run results, tasks, out of scope).
+   - There is no exception for things the spec calls removed, replaced, renamed, experimental, planned, out of scope or not part of the change. Naming code that does not exist is the finding itself, even when the sentence says that it does not exist. The spec must describe such cases through the final state (for example "X is the only entry point") or in prose without the missing identifier.
+   - External systems and products (an OS, a cloud service, a library) are not artifacts of this repository and are not checked here.
+   - Report each missing name with the spec line and what you searched for.
 
 ## Rules
 
@@ -39,10 +44,12 @@ Reply in English with exactly this structure:
 
 ```
 Spec: <path>
-Verdict: PASS | FAIL   (FAIL if any item is MISSING, PARTIAL, DEVIATES, or a spec claim is false)
+Verdict: PASS | FAIL   (FAIL if any item is MISSING, PARTIAL, DEVIATES, a spec claim is false, or a referenced artifact does not exist)
 
 | Item | Status | Code | Test | Note |
 |------|--------|------|------|------|
+
+Referenced artifacts that do not exist: <none | list of "<spec path>:<line> <name> (searched: <how>)">
 
 Findings:
 1. <severity: blocker | major | minor> <one-line problem>: <evidence path:line> -> <what must change>
