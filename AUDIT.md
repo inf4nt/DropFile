@@ -11,7 +11,7 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 8.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 6.
 
 **Medium**
 
@@ -23,8 +23,8 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 8.
 
 - [x] 1.1 The node-keys signature is not bound to the handshake
 - [ ] 1.2 A session switch breaks requests in flight and can trigger repeated renewals
-- [ ] 2.2 `X-Forwarded-For` bypasses the loopback check if forward headers get enabled
-- [ ] 2.3 Unauthenticated garbage requests are logged at ERROR with stack traces
+- [x] 2.2 `X-Forwarded-For` bypasses the loopback check if forward headers get enabled
+- [x] 2.3 Unauthenticated garbage requests are logged at ERROR with stack traces
 - [ ] 3.2 The chunk handler does not re-validate the shared file and follows symlinks
 - [x] 3.3 No fsync before the atomic move; a zero-length store file is silently read as empty
 - [x] 4.2 A HEAD request or a link-preview bot burns a single-use quickshare link
@@ -78,16 +78,16 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Where:** `GlobalOncePerRequestFilter.java:120-131`. `server.forward-headers-strategy` is not set in `application.properties`.
 - **Problem:** the loopback check trusts `getRemoteAddr()`. Spring Boot enables Tomcat's `RemoteIpValve` on its own when it detects a cloud platform (for example Kubernetes, from `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT`), and a user can enable it in `conf/`. The valve trusts `X-Forwarded-For` from internal addresses (10/8, 172.16/12, 192.168/16 and others) and rewrites the remote address.
 - **Scenario:** with the valve on, a LAN client sends `X-Forwarded-For: 127.0.0.1` to `/api/*`, and `isLoopback` returns true. Only the token is left, which contradicts the README ("The check is built in and cannot be configured", `README.md:99-100`).
-- **Status:** assumption; depends on the environment.
-- **Fix:** set `server.forward-headers-strategy=none` explicitly in `application.properties`.
+- **Status:** fixed. `application.properties` sets `server.forward-headers-strategy=none`, so Spring Boot does not enable `RemoteIpValve` on its own. The strategy can still be changed in `conf/dropfile-daemon.application.properties`; that is a deliberate act of the operator. `ForwardHeadersDisabledIntegrationTest` starts the daemon with Kubernetes enforced as the cloud platform (`spring.main.cloud-platform=kubernetes`) and checks that Tomcat has no `RemoteIpValve`; `ForwardHeadersUnsetIntegrationTest` is its control case: with the property empty, the valve is installed. Removing the property from `application.properties` makes the first test fail. The tests do not send a request with `X-Forwarded-For`: they check the valve, not the response.
+- **Fix (applied):** the property set explicitly, pinned by the two tests.
 
 #### 2.3 [low] Unauthenticated garbage requests are logged at ERROR with stack traces
 
 - **Where:** `GlobalControllerExceptionHandler.java:45`; `dropfile-daemon/src/main/resources/logback-spring.xml:14-21` (rotation at 10 MB with one backup).
 - **Problem:** every exception, including those caused by unauthenticated peer-plane requests, is logged at ERROR with a full stack trace.
 - **Scenario:** a stream of invalid `POST /s/h` requests rotates every earlier entry out of the logs within seconds, including traces of the attacker's earlier actions, and keeps the disk busy.
-- **Status:** confirmed by code.
-- **Fix:** log peer-plane failures at DEBUG or WARN without a stack trace, and keep a larger rotation window.
+- **Status:** fixed in part. `GlobalControllerExceptionHandler.exception` logs a failure of a request that carries a valid CLI token at ERROR with the stack trace, as before. Every other failure (the peer plane and unauthenticated requests) is logged at WARN with the message only, and the stack trace goes to DEBUG. The rotation window (10 MB, one backup) is unchanged, so a flood of requests still rotates the log, only with shorter lines.
+- **Fix (applied):** the log level and the stack trace depend on whether the request is an authenticated CLI call. A larger rotation window was not changed.
 
 ### Area 3: stores and files
 

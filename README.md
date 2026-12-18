@@ -98,7 +98,8 @@ per-peer RSA keys and exchange fresh X25519 keys, which gives new session keys.
   This is why the CLI and the daemon must share the same `conf/` directory.
 - **Network exposure:** the daemon listens on **all network interfaces** by default, because peers must reach the peer plane (`/s/*`) on the same port.
   `/api/*` is different: the daemon accepts it only from a loopback address (`127.0.0.1` or `::1`) and answers requests from any other address with `404`,
-  even when the token is valid. The check is built in and cannot be configured. The CLI connects to `127.0.0.1`, so the token never leaves the host.
+  even when the token is valid. The check is built in and cannot be configured. It uses the address of the connection, and the daemon sets
+  `server.forward-headers-strategy=none` so that `X-Forwarded-For` cannot change it; do not enable forwarded headers in `conf/`. The CLI connects to `127.0.0.1`, so the token never leaves the host.
 - **No remote CLI:** the CLI must run on the same machine as the daemon (in Docker, in the same container).
 - **Tunnels and proxies:** a Cloudflare Tunnel or reverse proxy on the same machine reaches the daemon from `localhost`, so it passes the address check.
   If it forwards the whole port, `/api/*` becomes reachable through it, protected only by the token.

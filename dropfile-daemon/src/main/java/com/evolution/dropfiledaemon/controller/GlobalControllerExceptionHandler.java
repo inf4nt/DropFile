@@ -42,8 +42,8 @@ public class GlobalControllerExceptionHandler {
      */
     @ExceptionHandler({Exception.class})
     public ResponseEntity<?> exception(Exception exception, HttpServletRequest request) {
-        log.error("Web controller error: {}", exception.getMessage(), exception);
         if (isCliApiCall(request)) {
+            log.error("Web controller error: {}", exception.getMessage(), exception);
             if (StringUtils.hasText(exception.getMessage())) {
                 return ResponseEntity.badRequest().body(exception.getMessage());
             }
