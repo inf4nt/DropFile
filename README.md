@@ -480,6 +480,10 @@ DropFile is portable and self-contained. It does not install system services or 
 | `share.entries.json`, `download.entries.json` | Shared files and download history          | No        |
 | `dropfile-daemon.application.properties`, `dropfile-cli.application.properties` | Configuration | No |
 
+The plain JSON files (`share.entries.json`, `download.entries.json`) can be edited by hand, but only while the daemon is stopped, and at your own risk.
+A running daemon keeps their content in memory and overwrites the file on its next change, so an edit made while it runs is lost.
+A file that is not valid JSON, or that has fields the daemon does not know, makes the store fail.
+
 The encrypted files can only be read together with `.installation.json`. That also means **a backup of `conf/` contains everything
 needed to impersonate your daemon to its peers**, so store backups as carefully as you would store a private key.
 
