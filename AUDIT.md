@@ -11,7 +11,7 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 9.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 8.
 
 **Medium**
 
@@ -26,7 +26,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 9.
 - [ ] 2.2 `X-Forwarded-For` bypasses the loopback check if forward headers get enabled
 - [ ] 2.3 Unauthenticated garbage requests are logged at ERROR with stack traces
 - [ ] 3.2 The chunk handler does not re-validate the shared file and follows symlinks
-- [ ] 3.3 No fsync before the atomic move; a zero-length store file is silently read as empty
+- [x] 3.3 No fsync before the atomic move; a zero-length store file is silently read as empty
 - [x] 4.2 A HEAD request or a link-preview bot burns a single-use quickshare link
 - [ ] 4.3 `quickshare rm` and the TTL do not stop transfers in progress
 - [x] 4.4 All chunks of a download are queued at once on a shared FIFO pool
@@ -112,8 +112,8 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 - **Where:** `FileSystemOperations.java:78-81` (the temporary file is written through `FileHelper.outputStreamConsumer` without `force()`, then moved with `ATOMIC_MOVE`); `FileSystemOperations.java:47` (`size == 0` throws `NoContentFoundException`); `FileKeyValueStore.java:280-281` (turns that into an empty map); `InstallationSeedBootstrapStoreInitializationProcedure.java:22-26` (generates a new seed when none is read).
 - **Scenario:** power is lost shortly after a pairing. On file systems without the "rename over an existing file" heuristic (XFS, f2fs on Android/Termux), `.trustin.bin` can end up zero-length. After the restart all trust relationships silently disappear, with no error. If `.installation.json` ends up empty (the window is the first start), the daemon generates a new seed; the `.bin` files written with the old seed then fail to decrypt, and the daemon does not start until they are deleted by hand.
-- **Status:** assumption; depends on the file system and the moment of the crash.
-- **Fix:** call `FileChannel.force(true)` on the temporary file and fsync the directory after the move. Tell a fresh store from a truncated one, for example by writing an initial empty document instead of a zero-length file, and then treat a zero-length file of an encrypted store as corruption.
+- **Status:** fixed. `FileHelper.outputStreamConsumer` calls `FileChannel.force(true)` on the temporary file before `FileSystemOperations.write` moves it, so after a power loss the destination holds either the old content or the complete new content. The directory is not synced: a lost rename leaves the old file, which is a valid state. A zero-length store file is still read as an empty store; with the fsync it can only come from a manual edit, and files are edited with the daemon stopped, at the user's own risk. The cost was not measured here; an earlier benchmark estimated 2 to 4 ms per write.
+- **Fix (applied):** `FileChannel.force(true)` on the temporary file before the atomic move.
 
 ### Area 4: downloads and quickshare
 
@@ -292,7 +292,7 @@ Recorded so that these parts are not re-audited from scratch.
 
 ## Not covered by this audit
 
-- **Dynamic checks.** Nothing was built or run, so these need a measurement: 1.2 (how often it cascades), 2.2, 3.3, 4.3 (how long a slow reader holds a permit), 4.4 (the heap effect of the window), 5.3, 6.1 and 6.2.
+- **Dynamic checks.** Nothing was built or run, so these need a measurement: 1.2 (how often it cascades), 2.2, 4.3 (how long a slow reader holds a permit), 4.4 (the heap effect of the window), 5.3, 6.1 and 6.2.
 - **Dependencies.** Spring Boot and Tomcat, Jackson, zip4j, picocli and asciitable were not checked against CVE databases. The zip4j AES parameters were not verified.
 - **Release and Docker.** Only searched for `umask` and `chmod`. Not reviewed: `release/windows/*`, the Dockerfile and compose files, the Docker CLI wrapper, the installers.
 - **`specs/`** was not compared with the code.

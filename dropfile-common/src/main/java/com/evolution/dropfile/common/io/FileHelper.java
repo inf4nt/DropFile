@@ -112,6 +112,7 @@ public class FileHelper {
              OutputStream out = Channels.newOutputStream(channel)) {
             outputStreamConsumer.accept(CloseShieldOutputStream.stream(out));
             out.flush();
+            channel.force(true);
         }
     }
 
