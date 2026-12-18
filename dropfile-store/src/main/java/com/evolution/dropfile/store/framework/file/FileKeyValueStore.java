@@ -98,7 +98,7 @@ public class FileKeyValueStore<V> implements KeyValueStore<V> {
             throw ThrowableUtils.rethrowRuntimeException(e);
         } finally {
             try {
-                doAfterMutation();
+                afterMutation();
             } finally {
                 writeLock.unlock();
             }
@@ -184,6 +184,11 @@ public class FileKeyValueStore<V> implements KeyValueStore<V> {
                     matchResult.notFound(),
                     ambiguous
             );
+        } catch (Exception e) {
+            if (ThrowableUtils.checkThrowable(e, InterruptedException.class)) {
+                Thread.currentThread().interrupt();
+            }
+            throw ThrowableUtils.rethrowRuntimeException(e);
         } finally {
             try {
                 afterMutation();
