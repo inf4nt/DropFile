@@ -11,7 +11,7 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 6.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 5.
 
 **Medium**
 
