@@ -48,7 +48,7 @@ class TunnelClientGatewayShareLsResponseTest {
 
     @Test
     void nullResponseIsRejected() {
-        assertThrows(IllegalArgumentException.class, () -> underTest.validateShareLsResponse(null));
+        assertThrows(NullPointerException.class, () -> underTest.validateShareLsResponse(null));
     }
 
     @Test
