@@ -31,7 +31,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 6.
 - [ ] 4.3 `quickshare rm` and the TTL do not stop transfers in progress
 - [x] 4.4 All chunks of a download are queued at once on a shared FIFO pool
 - [ ] 5.1 The CLI does not authenticate the daemon
-- [ ] 5.2 Peer-supplied strings reach the terminal without control-character filtering
+- [x] 5.2 Peer-supplied strings reach the terminal without control-character filtering
 - [ ] 5.3 Secrets are passed as command-line arguments
 - [x] 6.1 A UDP datagram flood can starve HTTP handling
 - [x] 6.2 The replay-protection map grows between purges
@@ -161,8 +161,8 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 - **Where:** `ApiConnectionsBrowseFacade.java:43-49` passes `alias` and `id` from the peer's response unchanged; `TablePrinter.java:87` prints `val.toString()` without cleaning it. The table is the default output of `browse ls`. An honest node sanitizes the alias at `share add`, but a hostile peer can send anything.
 - **Scenario:** paired peer M returns an alias such as `"\u001b]52;c;<base64 command>\u0007report.pdf"`, or CSI sequences. After `dropf connections browse ls`, terminals that support OSC 52 get their clipboard replaced; in other terminals the sequences can redraw or hide table rows and pass one file off as another.
-- **Status:** the missing filtering is confirmed by code; the effect depends on the terminal.
-- **Fix:** on the receiving daemon, validate the `id` format (12 characters of the Crockford base32 alphabet used by `CommonUtils.generateId`) and pass `alias` through `sanitizeFilename`. In the CLI, strip `\p{Cc}` before printing a table. The JSON output (`--list`) is safe: Jackson escapes control characters.
+- **Status:** fixed. The daemon checks the `share-ls` answer where it enters: `ShareLsTunnelResponse` rejects an `id` that is not 12 characters of the Crockford base32 alphabet, a `hash` that is not lowercase SHA-256 hex, a negative `size` and a missing `created` while the JSON is parsed, and `TunnelClientGateway.shareLs` rejects an `alias` that `sanitizeFilename` would change. Covered by `ShareLsTunnelResponseTest` and `TunnelClientGatewayShareLsResponseTest`. The table filter in the CLI was not added: `alias` and `id` are clean before they reach the CLI, the JSON of `/api/*`, the download store or the log.
+- **Fix (applied):** on the receiving daemon, validate the `id` format (12 characters of the Crockford base32 alphabet used by `CommonUtils.generateId`) and pass `alias` through `sanitizeFilename`. The CLI table filter was not needed. The JSON output (`--list`) is safe: Jackson escapes control characters.
 
 #### 5.3 [low] Secrets are passed as command-line arguments
 

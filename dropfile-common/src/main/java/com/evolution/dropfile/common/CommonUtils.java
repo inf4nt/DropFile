@@ -23,6 +23,8 @@ public class CommonUtils {
 
     private static final String CROCKFORD_BASE32 = "0123456789abcdefghjkmnpqrstvwxyz";
 
+    private static final int ID_LENGTH = 12;
+
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private static final HexFormat HEX_FORMAT = HexFormat.of();
@@ -40,8 +42,20 @@ public class CommonUtils {
         return sb.toString();
     }
 
+    public static boolean isId(String value) {
+        if (value == null || value.length() != ID_LENGTH) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            if (CROCKFORD_BASE32.indexOf(value.charAt(i)) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static String generateId() {
-        return generate(12);
+        return generate(ID_LENGTH);
     }
 
     public static String generateFormattedId() {

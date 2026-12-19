@@ -15,6 +15,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 public class CommonUtilsTest {
 
     @Test
+    public void isId() {
+        assertThat(CommonUtils.isId(CommonUtils.generateId()), is(true));
+        assertThat(CommonUtils.isId("0123456789ab"), is(true));
+        assertThat(CommonUtils.isId(null), is(false));
+        assertThat(CommonUtils.isId(""), is(false));
+        assertThat(CommonUtils.isId("0123456789a"), is(false));
+        assertThat(CommonUtils.isId("0123456789abc"), is(false));
+        assertThat(CommonUtils.isId("0123456789aB"), is(false));
+        assertThat(CommonUtils.isId("0123456789ai"), is(false));
+        assertThat(CommonUtils.isId("../../etc/pa"), is(false));
+    }
+
+    @Test
     public void nonce12() {
         byte[] nonce12V1 = CommonUtils.nonce12();
         assertThat(nonce12V1.length, is(12));

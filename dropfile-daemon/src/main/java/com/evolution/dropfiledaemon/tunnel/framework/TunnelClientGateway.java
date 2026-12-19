@@ -1,6 +1,7 @@
 package com.evolution.dropfiledaemon.tunnel.framework;
 
 import com.evolution.dropfile.common.CriteriaEnvelope;
+import com.evolution.dropfiledaemon.service.SafePathResolverHelper;
 import com.evolution.dropfiledaemon.tunnel.command.ShareDownloadChunkStreamCommandHandler;
 import com.evolution.dropfiledaemon.tunnel.command.ShareLsCommandHandler;
 import com.evolution.dropfiledaemon.tunnel.command.TunnelPingCommandHandler;
@@ -29,6 +30,8 @@ public class TunnelClientGateway {
 
     private final TunnelClientRefreshableSessionDecorator tunnelClient;
 
+    private final SafePathResolverHelper safePathResolverHelper;
+
     public void ping(String fingerprint) {
         TunnelClient.Request request = TunnelClient.Request.builder(TunnelPingCommandHandler.COMMAND_NAME, fingerprint)
                 .build();
@@ -44,10 +47,24 @@ public class TunnelClientGateway {
                 .body(new ShareLsTunnelRequest(criteriaEnvelopes))
                 .build();
         try (InputStream stream = tunnelClient.stream(request)) {
-            return objectMapper.readValue(stream, new TypeReference<List<ShareLsTunnelResponse>>() {
+            List<ShareLsTunnelResponse> response = objectMapper.readValue(stream, new TypeReference<List<ShareLsTunnelResponse>>() {
             });
+            validateShareLsResponse(response);
+            return response;
         } catch (IOException e) {
             throw new UncheckedIOException(e.getMessage(), e);
+        }
+    }
+
+    void validateShareLsResponse(List<ShareLsTunnelResponse> response) {
+        for (ShareLsTunnelResponse entry : response) {
+            validateShareLsResponseEntry(entry);
+        }
+    }
+
+    private void validateShareLsResponseEntry(ShareLsTunnelResponse entry) {
+        if (!entry.alias().equals(safePathResolverHelper.sanitizeFilename(entry.alias()))) {
+            throw new IllegalArgumentException("The share list response has an unsafe alias");
         }
     }
 
