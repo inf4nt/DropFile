@@ -11,7 +11,7 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 3.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 2.
 
 **Medium**
 
@@ -22,7 +22,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 3.
 **Low**
 
 - [x] 1.1 The node-keys signature is not bound to the handshake
-- [ ] 1.2 A session switch breaks requests in flight and can trigger repeated renewals
+- [x] 1.2 A session switch breaks requests in flight and can trigger repeated renewals
 - [x] 2.2 `X-Forwarded-For` bypasses the loopback check if forward headers get enabled
 - [x] 2.3 Unauthenticated garbage requests are logged at ERROR with stack traces
 - [x] 3.2 The chunk handler does not re-validate the shared file and follows symlinks
@@ -61,8 +61,10 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Where:** `HandshakeFacade.java:290-301`; `TunnelClientRefreshableSessionDecorator.java:89` and `:159`.
 - **Problem:** the server keeps one session per fingerprint and replaces it on renewal. A request encrypted with the old key that arrives after the switch gets 404. The client then marks the session as suspect, with `failAt` set to the time the 404 arrived (`:89`).
 - **Scenario:** a download runs 10 chunk threads, and one of them renews the session. Another thread's request, still encrypted with the old key, gets its 404 after the client has stored the new session. `failAt` is then later than the session update, so the check at `:159` starts another renewal, which breaks the requests of the remaining threads, and the cycle can repeat.
-- **Status:** the mechanism is confirmed by code; how often it cascades is an assumption.
-- **Fix:** keep the previous session on the server for a short grace period, or send the session id with each request and do not mark the session as suspect when the failure belongs to a session that was already replaced.
+- **Status:** fixed. The mechanism is confirmed by code; how often it cascades was not measured. A session refresh is rare (once per `SESSION_TTL`, or after a restart or a network change) and the cascade fades after one or two extra handshakes, so the cost of the gap is small.
+- **Tests:** `TunnelClientRefreshableSessionDecoratorTest` (12 tests: no refresh for a fresh session, refresh on TTL and on a session-id mismatch, one retry after a failure, a suspect session that stays suspect, interrupt, refresh failures, unknown connection, ten threads refresh once). `stream_ShouldNotRefreshAgain_WhenARequestInFlightFailsAfterTheSessionWasSwitched` holds the first attempt on the wire while the session is switched, and `stream_ShouldNotRefreshAgain_WhenTheRetryInFlightFailsAfterTheSessionWasSwitched` does the same for the retry. Each fails when its `failAt` is taken with `Instant.now()` (a second refresh) and passes with the send time.
+- **Fix (applied):** the decorator dates a failed request by the moment it was *sent*, not by the moment the error arrived. A request sent with the old keys that fails after another thread switched the session no longer looks newer than the session update, so it does not mark the new session as suspect. A session that is really broken is still caught: the retry after a refresh is dated after the update, so its failure keeps the suspicion.
+- **Original suggestion (not applied):** keep the previous session on the server for a short grace period, or send the session id with each request.
 
 ### Area 2: HTTP surface and filters
 

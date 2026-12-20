@@ -75,6 +75,10 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
             );
         }
 
+        // The failure is dated by the moment the request was sent, not by the moment the error arrived. A request sent
+        // with the old keys can fail after another thread has already switched the session; dating it by its arrival
+        // would mark the new session as suspect and trigger a refresh that breaks the requests of the other threads.
+        Instant sentAt = Instant.now();
         try {
             InputStream stream = tunnelClient.stream(request);
             clearResolvedSuspect(fingerprint);
@@ -86,7 +90,7 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
 
             log.debug("Tunnel request for fingerprint {} command {} failed, marking session as suspect and attempting refresh. Exception {}",
                     fingerprint, request.getCommand(), tunnelException.getMessage(), tunnelException);
-            suspectSessions.put(fingerprint, new SuspectedSessionEnvelope(Instant.now()));
+            suspectSessions.put(fingerprint, new SuspectedSessionEnvelope(sentAt));
 
             try {
                 refreshSession(fingerprint);
@@ -96,6 +100,7 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
             }
         }
 
+        Instant retriedAt = Instant.now();
         try {
             InputStream stream = tunnelClient.stream(request);
             clearResolvedSuspect(fingerprint);
@@ -105,7 +110,7 @@ public class TunnelClientRefreshableSessionDecorator implements TunnelClient, Pu
                 throw tunnelException;
             }
 
-            suspectSessions.put(fingerprint, new SuspectedSessionEnvelope(Instant.now()));
+            suspectSessions.put(fingerprint, new SuspectedSessionEnvelope(retriedAt));
             throw tunnelException;
         }
     }
