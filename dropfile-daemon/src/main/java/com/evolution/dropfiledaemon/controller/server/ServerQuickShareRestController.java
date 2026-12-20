@@ -3,6 +3,7 @@ package com.evolution.dropfiledaemon.controller.server;
 import com.evolution.dropfile.store.quickshare.QuickShare;
 import com.evolution.dropfile.store.quickshare.QuickShareStore;
 import com.evolution.dropfiledaemon.configuration.DaemonApplicationProperties;
+import com.evolution.dropfiledaemon.service.SafePathResolverHelper;
 import com.evolution.dropfiledaemon.service.StreamingArchiveService;
 import com.evolution.dropfiledaemon.util.FileCompressionPolicyHelper;
 import jakarta.servlet.http.HttpServletResponse;
@@ -39,6 +40,8 @@ public class ServerQuickShareRestController {
 
     private final StreamingArchiveService streamingArchiveService;
 
+    private final SafePathResolverHelper safePathResolverHelper;
+
     @GetMapping("/{id}")
     public WebAsyncTask<Void> download(@PathVariable String id, HttpServletResponse response) throws IOException {
         QuickShare activeQuickShare = quickShareStore.update(id, current -> {
@@ -59,6 +62,7 @@ public class ServerQuickShareRestController {
 
             return current;
         });
+        validateSharedPath(id, activeQuickShare);
 
         return streamFile(id, activeQuickShare, response);
     }
@@ -237,6 +241,18 @@ public class ServerQuickShareRestController {
             outputStream.flush();
             return null;
         });
+    }
+
+    private void validateSharedPath(String id, QuickShare quickShare) {
+        Path path = Paths.get(quickShare.resourceRealPath());
+        safePathResolverHelper.validateStoredRealPath(path);
+
+        // The path is its own real path now, so it holds no link and these checks follow nothing.
+        boolean expectedKind = quickShare.directory() ? Files.isDirectory(path) : Files.isRegularFile(path);
+        if (!expectedKind) {
+            throw new IllegalStateException("QuickShare path is no longer a %s: %s"
+                    .formatted(quickShare.directory() ? "directory" : "regular file", id));
+        }
     }
 
     private boolean isTtlExpired(Instant now, QuickShare quickShare) {

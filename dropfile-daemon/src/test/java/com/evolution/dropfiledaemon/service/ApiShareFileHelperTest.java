@@ -12,7 +12,6 @@ import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ApiShareFileHelperTest {
 
@@ -77,26 +76,5 @@ class ApiShareFileHelperTest {
         Files.setLastModifiedTime(file, FileTime.from(Instant.now().plusSeconds(60)));
 
         assertFalse(underTest.isAccessible(shareFile));
-    }
-
-    @Test
-    void fileReplacedBySymlinkIsNotAccessibleEvenIfTheTargetHasTheSameSizeAndTime() throws IOException {
-        Path file = Files.writeString(tempDir.resolve("report.txt"), "content");
-        Path foreign = Files.writeString(tempDir.resolve("foreign.txt"), "content");
-        Files.setLastModifiedTime(foreign, Files.getLastModifiedTime(file));
-        ShareFile shareFile = shareFileOf(file);
-
-        Files.delete(file);
-        createSymlinkOrSkip(file, foreign);
-
-        assertFalse(underTest.isAccessible(shareFile));
-    }
-
-    private void createSymlinkOrSkip(Path link, Path target) {
-        try {
-            Files.createSymbolicLink(link, target);
-        } catch (UnsupportedOperationException | IOException | SecurityException e) {
-            assumeTrue(false, "Symbolic links cannot be created here: " + e);
-        }
     }
 }

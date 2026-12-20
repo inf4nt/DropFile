@@ -65,6 +65,27 @@ public class SafePathResolverHelper {
         }
     }
 
+    /**
+     * Checks a path that was resolved with {@code toRealPath()} earlier and trusted since then.
+     * It must still be its own real path, so nobody has put a link into it (the file, or a directory above it),
+     * and it must still be outside the sensitive daemon paths.
+     */
+    public void validateStoredRealPath(Path storedRealPath) {
+        Objects.requireNonNull(storedRealPath, "storedRealPath must not be null");
+
+        try {
+            if (!storedRealPath.equals(storedRealPath.toRealPath())) {
+                throw new SecurityException(
+                        "The path is no longer its own real path, a link was put into it: " + storedRealPath
+                );
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e.getMessage(), e);
+        }
+
+        validateSensitiveDaemonPath(storedRealPath);
+    }
+
     public boolean isSensitiveDaemonPath(Path path) {
         Objects.requireNonNull(path, "path must not be null");
 

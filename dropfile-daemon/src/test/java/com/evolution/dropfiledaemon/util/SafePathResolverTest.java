@@ -256,4 +256,25 @@ class SafePathResolverTest {
 
         assertDoesNotThrow(() -> underTest.validateSensitiveDaemonPath(siblingFile));
     }
+
+    @Test
+    void validateStoredRealPath_ShouldAllowAccess_WhenPathIsStillItsOwnRealPath() throws Exception {
+        Path file = Files.writeString(tempDir.resolve("report.pdf"), "content").toRealPath();
+
+        assertDoesNotThrow(() -> underTest.validateStoredRealPath(file));
+    }
+
+    @Test
+    void validateStoredRealPath_ShouldThrowSecurityException_WhenPathIsInsideConfigDirectory() throws Exception {
+        Path inConfig = Files.writeString(configDir.resolve("secret.bin"), "secret").toRealPath();
+
+        assertThrows(SecurityException.class, () -> underTest.validateStoredRealPath(inConfig));
+    }
+
+    @Test
+    void validateStoredRealPath_ShouldThrowUncheckedIOException_WhenPathNoLongerExists() {
+        Path missing = tempDir.resolve("gone.pdf");
+
+        assertThrows(java.io.UncheckedIOException.class, () -> underTest.validateStoredRealPath(missing));
+    }
 }

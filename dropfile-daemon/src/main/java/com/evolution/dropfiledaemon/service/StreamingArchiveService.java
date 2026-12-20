@@ -263,6 +263,11 @@ public class StreamingArchiveService {
 
     private void writeDirectoryToZip4j(Path sourceDir, ZipOutputStream zos, CompressionLevel compressionLevel) throws IOException {
         Path realSourceDir = sourceDir.toRealPath();
+        if (!realSourceDir.equals(sourceDir)) {
+            // The root was resolved when the link was created. A link put in its place later would
+            // otherwise become the new "real" root, and every check below would pass against it.
+            throw new SecurityException("The published directory is no longer its own real path: " + sourceDir);
+        }
 
         List<PathWithAttributes> publishableFiles = getPublishableFiles(realSourceDir);
 
