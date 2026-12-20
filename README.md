@@ -407,6 +407,9 @@ Defaults:
   If you send the link through such a channel, create a multi-use link (`--single-use false`) or send the link to the recipient in a way that does not open it.
   With `--secure false` such a program also receives the file; with the default `--secure true` it receives only the encrypted archive.
 - **Short lifetime:** every link, single-use or not, expires **10 minutes** after it is created. Links are kept in memory, so they also disappear when the daemon stops.
+  The lifetime is the lifetime of the link, not of a download: the 10 minutes decide only whether a download can *start*, and a download that has started runs to the end.
+- **A started download cannot be stopped:** `dropf quickshare rm` and `rm-all` remove the link, so nobody can start a new download with it,
+  but downloads that are already running are not interrupted. To stop them, stop the daemon (`dropf shutdown`).
 
 Keep in mind that the link itself travels over plain HTTP unless you use HTTPS (for example through a Cloudflare Tunnel).
 The ZIP password protects the contents; it should be sent through a different channel than the link.
@@ -453,7 +456,7 @@ To let several people or devices download the same file:
 ```
 $ dropf quickshare add C:\cat_photo.jpg --single-use false
 ```
-The link can be used any number of times until it expires (10 minutes) or you remove it with `dropf quickshare rm <id>`.
+The link can be used any number of times until it expires (10 minutes) or you remove it with `dropf quickshare rm <id>`. Both only stop new downloads; a download that has already started is not interrupted.
 
 #### Custom password
 ```

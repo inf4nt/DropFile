@@ -11,7 +11,7 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 4.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 3.
 
 **Medium**
 
@@ -29,7 +29,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 4.
 - [x] 3.3 No fsync before the atomic move; a zero-length store file is silently read as empty
 - [x] 3.4 Quickshare serves the stored path without re-validating it and follows symlinks
 - [x] 4.2 A HEAD request or a link-preview bot burns a single-use quickshare link
-- [ ] 4.3 `quickshare rm` and the TTL do not stop transfers in progress
+- [x] 4.3 `quickshare rm` and the TTL do not stop transfers in progress
 - [x] 4.4 All chunks of a download are queued at once on a shared FIFO pool
 - [ ] 5.1 The CLI does not authenticate the daemon
 - [x] 5.2 Peer-supplied strings reach the terminal without control-character filtering
@@ -152,8 +152,8 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Where:** `ServerQuickShareRestController.java:44-63`: the handler takes a snapshot of the entry, and the streaming code (`:91-240`) never checks the store again. The `WebAsyncTask` timeout is `dropfile.daemon.quickshare.async.request-timeout` (24 h), and the quickshare permit in `GlobalRateLimitingFilter` (20 in total) is held all that time.
 - **Scenario 1:** a multi-use link to a folder went to a group chat. The owner realizes it is the wrong folder and runs `quickshare rm`. Downloads that already started run to the end.
 - **Scenario 2:** someone with a multi-use link opens 20 slowly reading connections within the 10-minute TTL. Every other quickshare download on the node then gets 429 for up to 24 hours.
-- **Status:** the snapshot and the timeout are confirmed by code. Scenario 1 stays open. Scenario 2 (slow readers holding permits) is accepted as deliberate overload (`specs/rate-limiter-is-a-fuse.md`).
-- **Fix:** keep a registry of active transfers and close their streams on `rm`. Shorten the timeout or enforce a minimum transfer rate. Add a per-IP quickshare limit.
+- **Status:** closed by documentation. The snapshot and the timeout are confirmed by code. Scenario 1 was reproduced on the unchanged build: with a 300 MiB insecure link read at 3 MiB/s, `quickshare rm` answered "Processed" after 5 seconds, and the download still ran for 93 more seconds and delivered the whole file. A fix (a registry of transfer threads that `rm` interrupts) was written and dropped: only someone who already holds the link can gain from the gap, and they could have downloaded the file before the `rm` anyway, so the benefit does not justify a new piece of shared state. The README ("Quickshare") now says that the 10 minutes are the lifetime of the link and not of a download, and that `rm` and `rm-all` do not stop a download that has started; stopping the daemon does. Scenario 2 (slow readers holding permits) is accepted as deliberate overload (`specs/rate-limiter-is-a-fuse.md`).
+- **Original suggestion (not applied):** keep a registry of active transfers and close their streams on `rm`. Shorten the timeout or enforce a minimum transfer rate. Add a per-IP quickshare limit.
 
 #### 4.4 [low] All chunks of a download are queued at once on a shared FIFO pool
 
