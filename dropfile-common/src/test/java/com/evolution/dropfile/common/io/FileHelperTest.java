@@ -5,12 +5,16 @@ import org.junit.jupiter.api.Test;
 
 import java.io.File;
 import java.io.InputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Objects;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 public class FileHelperTest {
 
@@ -145,5 +149,20 @@ public class FileHelperTest {
                     is("890")
             );
         }
+    }
+
+    @Test
+    public void readStream_ShouldThrowException_WhenPathIsASymlink(@org.junit.jupiter.api.io.TempDir Path tempDir) throws Exception {
+        Path link = tempDir.resolve("link.txt");
+        try {
+            Files.createSymbolicLink(link, file.toPath());
+        } catch (UnsupportedOperationException | IOException | SecurityException e) {
+            assumeTrue(false, "Symbolic links cannot be created here: " + e);
+        }
+
+        assertThrows(
+                IOException.class,
+                () -> fileHelper.readStream(link, 0, 4)
+        );
     }
 }

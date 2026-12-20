@@ -4,6 +4,7 @@ import com.evolution.dropfile.common.io.FileHelper;
 import com.evolution.dropfile.store.share.ShareFile;
 import com.evolution.dropfile.store.share.ShareFileStore;
 import com.evolution.dropfiledaemon.configuration.DaemonApplicationProperties;
+import com.evolution.dropfiledaemon.service.ApiShareFileHelper;
 import com.evolution.dropfiledaemon.tunnel.command.dto.ShareDownloadChunkStreamTunnelRequest;
 import com.evolution.dropfiledaemon.tunnel.framework.server.command.CommandHandler;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,8 @@ public class ShareDownloadChunkStreamCommandHandler
 
     private final ShareFileStore shareFileStore;
 
+    private final ApiShareFileHelper apiShareFileHelper;
+
     private final DaemonApplicationProperties daemonApplicationProperties;
 
     @Override
@@ -41,6 +44,10 @@ public class ShareDownloadChunkStreamCommandHandler
         ShareFile shareFile = shareFileStore
                 .getRequired(request.id())
                 .getValue();
+
+        if (!apiShareFileHelper.isAccessible(shareFile)) {
+            throw new IllegalStateException("The shared file is not accessible");
+        }
 
         Path path = Paths.get(shareFile.resourceRealPath());
         long fileSize = shareFile.size();

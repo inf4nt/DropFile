@@ -25,8 +25,9 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 5.
 - [ ] 1.2 A session switch breaks requests in flight and can trigger repeated renewals
 - [x] 2.2 `X-Forwarded-For` bypasses the loopback check if forward headers get enabled
 - [x] 2.3 Unauthenticated garbage requests are logged at ERROR with stack traces
-- [ ] 3.2 The chunk handler does not re-validate the shared file and follows symlinks
+- [x] 3.2 The chunk handler does not re-validate the shared file and follows symlinks
 - [x] 3.3 No fsync before the atomic move; a zero-length store file is silently read as empty
+- [ ] 3.4 Quickshare serves the stored path without re-validating it and follows symlinks
 - [x] 4.2 A HEAD request or a link-preview bot burns a single-use quickshare link
 - [ ] 4.3 `quickshare rm` and the TTL do not stop transfers in progress
 - [x] 4.4 All chunks of a download are queued at once on a shared FIFO pool
@@ -105,8 +106,9 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Where:** `ShareDownloadChunkStreamCommandHandler.java:41-68`. For comparison, `ShareLsCommandHandler.java:45` filters entries through `ApiShareFileHelper.isAccessible`.
 - **Problem:** the handler takes `resourceRealPath` and `size` from the store and opens the file with `fileHelper.readStream`, that is `FileChannel.open`, which follows symlinks. It neither calls `isAccessible` (size and mtime) nor checks that the path still points to the same file (inode). It also does not notice when the file is shorter than the recorded size.
 - **Scenario:** user V shares `/srv/team/shared/report.pdf` from a group-writable directory. Group member M, whose node V trusts, replaces the file with a symlink to `/home/V/.ssh/id_ed25519` and requests chunks by the id it already knows. V's daemon, running as V, reads the key and returns it. A harmless variant: the file is edited after it was shared, and the peer receives the new content; an honest client then fails on the final SHA-256 check, after the traffic is spent.
-- **Status:** the missing checks are confirmed by code. The attack needs local write access to the directory of the shared file.
-- **Fix:** call `isAccessible` for every chunk, open the file with `NOFOLLOW_LINKS`, and compare `fileKey()` with a value stored at `share add`.
+- **Status:** fixed. The handler calls `ApiShareFileHelper.isAccessible` for every chunk. `isAccessible` reads the size and the modification time of the path itself with `NOFOLLOW_LINKS` and requires a regular file, so a file replaced by a link is rejected whatever its target is. `FileHelper.readStream` opens the file with `NOFOLLOW_LINKS` too, which closes the gap between the check and the open for that case. Covered by `ApiShareFileHelperTest`, `ShareDownloadChunkStreamCommandHandlerTest` and `FileHelperTest`; the tests that need a symbolic link are skipped where the link cannot be created (Windows without the privilege). The attack needed local write access to the directory of the shared file. Reproduced by hand in a two-user Docker setup (Linux users V and M in a shared group-writable directory, no sticky bit) with a symlink that matched the shared file's own size and modification time, so the size/mtime check alone would have passed it: on the unfixed build, the peer's chunked download completed and its own final digest log line showed the actual SHA-256 of V's unrelated file, proving the content had already crossed the tunnel; `browse ls` still listed the forged entry as accessible. On the fixed build the forged entry disappeared from `browse ls` as soon as the file was replaced, and the download was refused outright with no chunk read. A symlink whose target had a different size or modification time was already rejected before this fix, confirming that size/mtime alone covers that case.
+- **Left as it is:** `NOFOLLOW_LINKS` looks at the last path component only. If a directory above the shared file is replaced by a link, the check passes only for a file with the same name, the same size and the same modification time in the new place, that is, a copy of the shared file. The measured cost of the checks is about 3.5 s per 100 GB (204 800 chunks of 512 KB), `toRealPath()` on every chunk would add about 79 s on Windows, so it was not used. `fileKey()` was not used either: it is `null` on Windows.
+- **Fix (applied):** `isAccessible` for every chunk (one `readAttributes` with `NOFOLLOW_LINKS`) and `NOFOLLOW_LINKS` in `FileHelper.readStream`.
 
 #### 3.3 [low] No fsync before the atomic move; a zero-length store file is silently read as empty
 
@@ -114,6 +116,16 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Scenario:** power is lost shortly after a pairing. On file systems without the "rename over an existing file" heuristic (XFS, f2fs on Android/Termux), `.trustin.bin` can end up zero-length. After the restart all trust relationships silently disappear, with no error. If `.installation.json` ends up empty (the window is the first start), the daemon generates a new seed; the `.bin` files written with the old seed then fail to decrypt, and the daemon does not start until they are deleted by hand.
 - **Status:** fixed. `FileHelper.outputStreamConsumer` calls `FileChannel.force(true)` on the temporary file before `FileSystemOperations.write` moves it, so after a power loss the destination holds either the old content or the complete new content. The directory is not synced: a lost rename leaves the old file, which is a valid state. A zero-length store file is still read as an empty store; with the fsync it can only come from a manual edit, and files are edited with the daemon stopped, at the user's own risk. The cost was not measured here; an earlier benchmark estimated 2 to 4 ms per write.
 - **Fix (applied):** `FileChannel.force(true)` on the temporary file before the atomic move.
+
+#### 3.4 [low] Quickshare serves the stored path without re-validating it and follows symlinks
+
+- **Where:** `ServerQuickShareRestController.java:78`, `:95`, `:123`, `:151`, `:175`, `:198`, `:222` (every branch reads `quickShare.resourceRealPath()` as it is stored); `ApiQuickShareFacade.java:51-69` (the path is resolved and checked only in `add`); `StreamingArchiveService.java:57` (`Files.isRegularFile` follows links) and `:202-232` (`getPublishableFiles`, `validateFileBeforeTransfer`); the `QuickShare` record holds no size and no modification time.
+- **Problem:** the same class as 3.2. A link is validated once, at `quickshare add` (regular file or directory, `validateSensitiveDaemonPath`), and the stored real path is trusted afterwards.
+  - **Single file:** nothing is checked when the link is opened. The file may have been replaced by a symlink, and `Files.isRegularFile` is true for a link to a regular file. There is no size or mtime to compare with, so `ApiShareFileHelper.isAccessible` cannot be used as it is.
+  - **Directory:** the archive code is protected against links inside the directory (attributes are read with `NOFOLLOW_LINKS`, only regular files are taken, and every file must stay under the real source directory and outside the sensitive daemon paths). The root is not protected: `writeDirectoryToZip4j` calls `sourceDir.toRealPath()`, so if the shared directory itself became a symlink, the "inside the directory" check is made against the new target, and `isSensitiveDaemonPath` rejects only the daemon's own paths, not for example `~/.ssh`.
+- **Scenario:** user V runs `quickshare add /srv/team/shared/report.pdf` and sends the link to M, who can write to `/srv/team/shared`. M replaces `report.pdf` with a symlink to `/home/V/.ssh/id_ed25519` (or to V's `conf/.daemon.bin`, which `add` would have refused), then opens the link. V's daemon, running as V, streams the target. Unlike 3.2, M does not have to be a trusted peer: the holder of the link is enough, and the link lives for 10 minutes. For a directory, M replaces `/srv/team/shared/docs` with a symlink to another directory before the download.
+- **Status:** confirmed by code and reproduced for the single-file case: in the same two-user Docker setup as 3.2, `quickshare add --secure false` on `report.pdf`, then replacing it with a symlink to an unrelated file of V's while the link was still active, made a plain `GET` on the still-active link return that unrelated file's exact bytes (verified by SHA-256; a control download before the swap returned the original content). Unlike 3.2, no symlink-target property defeats this: quickshare stores no size or modification time to compare against. The directory-root case was not reproduced. The attack needs local write access next to the shared path, as in 3.2 and under the same threat model: another local user on the machine, or anyone holding the link while such a user can still reach the path.
+- **Fix:** not applied yet. Before a link is opened, check that the stored real path is still its own `toRealPath()` (no link was put in the path) and run `validateSensitiveDaemonPath` again, for a single file and for the root of a directory; one place in `ServerQuickShareRestController.download`, inside the `quickShareStore.update` lambda so that a rejected single-use link is not consumed. Do not store the size and the modification time: a shared file may be edited on purpose and the link should serve the new content. The check runs once per download, so the cost of `toRealPath()` does not matter here.
 
 ### Area 4: downloads and quickshare
 
@@ -195,7 +207,6 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 Not findings on their own, but worth fixing together with the related ones:
 
-- Single-file quickshare downloads open the stored real path without re-validating it: the same class of problem as 3.2.
 - `SafePathResolverHelper.sanitizeFilename` does not reject Windows reserved names (`NUL`, `CON` and others), so such a download fails at the final move.
 - `sanitizeFilename` strips leading dots before it removes `\p{C}` characters, so a name such as `"\u0000.bashrc"` still becomes a hidden file. It stays inside the destination directory; traversal is still blocked.
 
@@ -232,7 +243,7 @@ Current state:
 - [ ] Timestamp outside the allowed window.
 - [ ] Unknown command, or malformed JSON inside a valid envelope.
 - [ ] Client side: a tampered response, a foreign request-id marker, a truncated response.
-- [ ] Chunk handler bounds: `take` above the maximum or below the minimum, `position` past the end of the file or negative.
+- [x] Chunk handler bounds: `take` above the maximum or below the minimum, `position` past the end of the file or negative.
 
 ### ReplyAttackGuard (integration level)
 

@@ -12,6 +12,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
@@ -82,7 +83,7 @@ public class FileHelper {
         FileChannel fileChannel = null;
         InputStream channelInputStream = null;
         try {
-            fileChannel = FileChannel.open(path, StandardOpenOption.READ);
+            fileChannel = FileChannel.open(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
             fileChannel.position(skip);
             channelInputStream = Channels.newInputStream(fileChannel);
             return new WatchdogInputStream(channelInputStream, take);
