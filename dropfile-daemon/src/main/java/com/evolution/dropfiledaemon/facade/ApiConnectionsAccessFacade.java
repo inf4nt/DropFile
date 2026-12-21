@@ -80,7 +80,7 @@ public class ApiConnectionsAccessFacade {
     }
 
     private ApiConnectionsAccessInfoResponseDTO toAccessKeyInfoResponseDTO(String id, AccessKey accessKey) {
-        Set<String> connectionsConnectCommands = getConnectionsConnectCommands(accessKey.key());
+        Set<String> connectionsConnectCommands = getConnectionsConnectCommands();
         return new ApiConnectionsAccessInfoResponseDTO(
                 id,
                 accessKey.key(),
@@ -91,26 +91,26 @@ public class ApiConnectionsAccessFacade {
         );
     }
 
-    private Set<String> getConnectionsConnectCommands(String accessKey) {
+    private Set<String> getConnectionsConnectCommands() {
         Set<String> commands = new LinkedHashSet<>();
         if (StringUtils.hasText(applicationProperties.daemonExternalHost)) {
-            String connectionCommand = getConnectionCommand(applicationProperties.daemonExternalHost, accessKey);
+            String connectionCommand = getConnectionCommand(applicationProperties.daemonExternalHost);
             commands.add(connectionCommand);
         }
 
         InetLocalAddressService.ConnectionAddress connectionAddress = inetLocalAddressService.getConnectionAddress();
 
         if (!CollectionUtils.isEmpty(connectionAddress.wireless())) {
-            List<String> wirelessCommands = buildConnectionsConnectCommand(connectionAddress.wireless(), accessKey);
+            List<String> wirelessCommands = buildConnectionsConnectCommand(connectionAddress.wireless());
             commands.addAll(wirelessCommands);
         } else {
-            List<String> ethernetCommands = buildConnectionsConnectCommand(connectionAddress.ethernet(), accessKey);
+            List<String> ethernetCommands = buildConnectionsConnectCommand(connectionAddress.ethernet());
             commands.addAll(ethernetCommands);
         }
         return commands;
     }
 
-    private List<String> buildConnectionsConnectCommand(Collection<InetLocalAddressService.AddressEnvelope> addresses, String accessKey) {
+    private List<String> buildConnectionsConnectCommand(Collection<InetLocalAddressService.AddressEnvelope> addresses) {
         if (ObjectUtils.isEmpty(addresses)) {
             return Collections.emptyList();
         }
@@ -120,12 +120,13 @@ public class ApiConnectionsAccessFacade {
                     String hostAddress = address.inetAddress().getHostAddress();
                     int serverPort = applicationProperties.serverPort;
                     URI daemonRootURI = CommonUtils.toURI(hostAddress, serverPort);
-                    return getConnectionCommand(daemonRootURI.toString(), accessKey);
+                    return getConnectionCommand(daemonRootURI.toString());
                 })
                 .toList();
     }
 
-    private String getConnectionCommand(String daemonAddress, String accessKey) {
-        return "dropf connections connect %s --secret %s".formatted(daemonAddress, accessKey);
+    private String getConnectionCommand(String daemonAddress) {
+        // Without the key: a key on the command line is visible to other users in the process list (audit 5.3).
+        return "dropf connections connect %s --secret".formatted(daemonAddress);
     }
 }

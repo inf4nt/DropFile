@@ -123,7 +123,8 @@ What it does **not** protect against, or protects only partly:
   The access-key id sent in the first request is the SHA-256 hash of the key, so share keys only through a trusted channel and use them promptly.
 - **Local access to the `conf/` directory:** the `.bin` files in `conf/` are encrypted with a key derived from `conf/.installation.json`,
   which is stored in the same directory. This prevents casual reading but is **not** protection against someone who can read the folder.
-  Protect it with normal file permissions or disk encryption. See "Unrestricted `conf/`" under "Accepted by design" below.
+  It is **obfuscation more than security**. Close the folder with the means of your operating system; see "Machines shared with other users" below
+  and "Unrestricted `conf/`" under "Accepted by design".
 - **Quickshare without `--secure`:** files shared with `--secure false` travel as plain HTTP.
 - **Denial of service:** the daemon is built to run on one CPU and 256 MB, and its rate limiter is a fuse for that, not a defense against an attacker.
   It is a set of global semaphores (4 for handshake requests, 20 for the tunnel, 20 for quickshare downloads; `dropfile.daemon.server.servlet.rate-request.*`).
@@ -151,6 +152,25 @@ Accepted by design (these follow from the trust model and are not treated as vul
     On Linux and macOS, `0600` on the files and `0700` on `conf/` would also keep other users out, but they do not help against a copied folder and do not exist on Windows.
   - **Classification.** CWE-276 (Incorrect Default Permissions). By a rough CVSS 3.1 estimate (`AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:L/A:N`) it is about 6.1 in the worst case,
     a multi-user machine with a readable folder; on a personal computer, a phone or Docker the real risk is close to zero. This is the maintainer's estimate, not an official score.
+
+## Machines shared with other users
+
+DropFile aims to be usable on a machine where other people have accounts, as far as that is possible.
+
+**Why you should close the DropFile folder.** What protects the files in `conf/` is obfuscation more than security: they are encrypted, but the key is derived from a file that lies
+next to them. This is deliberate, so that a copied folder simply runs, with no password and nothing to set up. The consequence is that whoever can read the folder has your installation:
+they can control your daemon and use your node identity and trust relations, so they can act as you towards the peers you are paired with.
+DropFile does not restrict the permissions of the folder itself, so the operating system has to:
+- On Linux and macOS: `chmod 700 /path/to/dropfile`, so that no other user can enter it.
+- On Windows: keep it inside your user profile, which other accounts cannot read by default.
+
+Also on a shared machine:
+- **Do not write secrets on the command line.** Other users can see the arguments of your processes. Use `--secret` without a value, and the program asks for the access key
+  or the quickshare password; the `connect` commands printed by `dropf connections access generate` already have this form.
+- **Known limitation:** the CLI does not check that the process answering on the daemon's port is your daemon. While your daemon is stopped, another user can listen on that port
+  and receive what the CLI sends.
+
+Root, and anything that runs under your own account, is out of scope.
 
 # Technical Specifications
 
@@ -315,20 +335,17 @@ $ dropf connections access generate
   "key" : "k7m2-9xqa-4h1d",
   "ttlMillis" : 600000,
   "expiredAt" : "2026-03-29 10:49:29",
-  "commands" : [ "dropf connections connect 192.168.1.5:18181 --secret k7m2-9xqa-4h1d" ],
+  "commands" : [ "dropf connections connect 192.168.1.5:18181 --secret" ],
   "created" : "2026-03-29 10:39:29"
 }
 ```
-On the other machine, connect with that key within 10 minutes:
-```
-$ dropf connections connect 192.168.1.5:18181 --secret k7m2-9xqa-4h1d
-```
-A key written on the command line can be read by other users of the same machine (in the process list) and stays in the shell history.
-To avoid that, leave out the value: `--secret` then asks for the key after the command has started. What you type is visible on your own screen.
+On the other machine, run one of those commands within 10 minutes. It asks for the key: enter the value of `key`.
 ```
 $ dropf connections connect 192.168.1.5:18181 --secret
 Access key: k7m2-9xqa-4h1d
 ```
+The command has no key in it on purpose: a key written on the command line can be read by other users of the same machine (in the process list) and stays in the shell history.
+`--secret <access-key>` is still accepted, for scripts.
 Later connections to a trusted peer need no key:
 ```
 $ dropf connections connect 192.168.1.5:18181 --fingerprint <fingerprint>

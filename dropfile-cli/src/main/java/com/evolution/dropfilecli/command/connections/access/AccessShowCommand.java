@@ -40,10 +40,22 @@ public class AccessShowCommand extends AbstractCommandHttpHandler<ApiConnections
             System.out.println("Unable to generate 'connection' QRCode");
         } else {
             System.out.println();
+            printKeyHint(object);
         }
 
         for (String command : object.commands()) {
             ConsoleQrPrinter.printAsQr(command);
         }
+    }
+
+    /**
+     * The commands have no key in them, so say which value the question of {@code --secret} expects.
+     */
+    private void printKeyHint(ApiConnectionsAccessInfoResponseDTO object) {
+        System.out.println("Run on the other machine:");
+        object.commands().forEach(command -> System.out.println("  " + command));
+        System.out.println("When it asks for \"Access key:\", enter:");
+        System.out.println("  " + object.key());
+        System.out.println();
     }
 }
