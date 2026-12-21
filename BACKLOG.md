@@ -68,7 +68,7 @@ Constraint: the key must not come back into the process arguments or into the sh
 4. The CLI sends the access key and the token to B's program in plain text.
 5. B pairs with the remote node in A's place, within the 10-minute lifetime of the key, and gets access to its shares. B also sees everything else A sends to the daemon: paths in `share add` and `quickshare add`, quickshare passwords.
 
-An honest daemon of another user on the same port is not an attack: it has another token and answers `404`, so A only gets errors. The attack needs a program that pretends to be A's daemon. It was described from the code and was not reproduced.
+An honest daemon of another user on the same port is not an attack: it has another token and answers `404`, so A only gets errors. The attack needs a program that pretends to be A's daemon. It was reproduced on 2026-12-21 in a two-user Docker container; see `AUDIT.md`, 5.1.
 
 **Preferred fix: encrypt the CLI ↔ daemon traffic with keys derived from the token.** Both sides already know the token (`conf/.daemon.bin`), and ChaCha20-Poly1305 authenticates what it encrypts, so a message that decrypts proves that the other side knows the token.
 

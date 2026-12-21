@@ -171,8 +171,14 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 - **Where:** `DaemonClient.java:278-299`: requests with the Bearer token go to `127.0.0.1:18181`, and nothing checks who answers. `DaemonStartCommand.java:32-33` and `:85-88` (`isDaemonReachable`): any 200 response to `GET /api/daemon/ping` counts as "Daemon is already running", and the real daemon is not started.
 - **Scenario:** a multi-user host. User A's daemon has shut itself down after 30 minutes of inactivity. User B binds `127.0.0.1:18181` with a server that answers 200 to everything. A runs `dropf daemon start` and sees "Daemon is already running". A then runs `dropf connections connect 203.0.113.5:18181 --secret abcd-efgh-jkmn`, and the access key goes to B. Within the key's 10 minutes B pairs with the remote node in A's place and gets access to its shares. B also sees the paths A passes to `share add` and `quickshare add`. The attack works even with a correctly restricted `conf/`, so it does not depend on 3.1.
-- **Status:** confirmed by code, not reproduced. Needs a hostile local user. Open, will be fixed: the plan and the options that were discussed are in [`BACKLOG.md`, item 6](BACKLOG.md#6-the-cli-has-to-verify-that-it-talks-to-its-own-daemon-bug-audit-51).
-- **Fix:** make the daemon prove that it knows the token, for example by returning HMAC(token, request nonce) in a header that the CLI checks. Alternatively, use a Unix socket in a 0700 directory.
+- **Status:** confirmed by code and reproduced on 2026-12-21: two Linux users in a Docker container, the daemon's owner (alice) and an unprivileged second user (bob). Alice's real daemon was started once (so a daemon token exists), then killed to simulate the idle shutdown. Bob occupied the freed port with a one-endpoint FastAPI program that is not `dropfile-daemon` and answers 200 to everything, logging what it receives. Alice's CLI treated it as her daemon ("Daemon is already running"), and `dropf connections connect ... --secret` sent it her daemon token and the access key she typed, both in clear text:
+  ```
+  POST /api/handshake
+      Authorization: Bearer 4e20f6ec-42bd-4308-81b2-643a2104e627
+      Body: {"address":"203.0.113.5:18181","secret":"fake-attack-test-key-1234"}
+  ```
+  Needs a hostile local user. Open, will be fixed: the plan and the options that were discussed are in [`BACKLOG.md`, item 6](BACKLOG.md#6-the-cli-has-to-verify-that-it-talks-to-its-own-daemon-bug-audit-51).
+- **Fix:** see `BACKLOG.md`, item 6, for the preferred fix (encrypting CLI-daemon traffic with keys derived from the token) and the alternatives that were discussed.
 
 #### 5.2 [low] Peer-supplied strings reach the terminal without control-character filtering
 
