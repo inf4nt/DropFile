@@ -35,7 +35,14 @@ public class ConnectCommand extends AbstractCommandHttpHandler<Void> {
         @CommandLine.Option(names = {"--fingerprint", "-f"}, description = "Treat credential as a fingerprint and add address to existing handshake")
         private String fingerprint;
 
-        @CommandLine.Option(names = {"--secret", "-s"}, description = "Treat credential as a secret key")
+        @CommandLine.Option(
+                names = {"--secret", "-s"},
+                arity = "0..1",
+                interactive = true,
+                echo = true,
+                prompt = "Access key: ",
+                description = "Treat credential as a secret key. Without a value, the key is asked for"
+        )
         private String secret;
     }
 
@@ -44,7 +51,10 @@ public class ConnectCommand extends AbstractCommandHttpHandler<Void> {
         if (arguments != null && StringUtils.hasText(arguments.fingerprint)) {
             return daemonClient.handshakeExtend(address, new CriteriaEnvelope(arguments.fingerprint));
         }
-        if (arguments != null && StringUtils.hasText(arguments.secret)) {
+        if (arguments != null && arguments.secret != null) {
+            if (!StringUtils.hasText(arguments.secret)) {
+                throw new IllegalArgumentException("Access key cannot be empty");
+            }
             return daemonClient.handshake(address, arguments.secret);
         }
 

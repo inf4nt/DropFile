@@ -39,6 +39,10 @@ public class DropFileCliCommandLineRunner implements CommandLineRunner {
 
         commandLine.setExecutionStrategy(liveExecutionStrategy);
 
+        // picocli asks for interactive options (--secret) while it parses the arguments, before any command runs,
+        // so the spinner must be gone before that. A command that needs one starts it again.
+        Spinner.stop();
+
         int statusCode = executorService.submit(() -> commandLine.execute(args)).get();
 
         DropFileCliApplication.exit(statusCode);

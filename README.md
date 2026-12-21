@@ -323,6 +323,12 @@ On the other machine, connect with that key within 10 minutes:
 ```
 $ dropf connections connect 192.168.1.5:18181 --secret k7m2-9xqa-4h1d
 ```
+A key written on the command line can be read by other users of the same machine (in the process list) and stays in the shell history.
+To avoid that, leave out the value: `--secret` then asks for the key after the command has started. What you type is visible on your own screen.
+```
+$ dropf connections connect 192.168.1.5:18181 --secret
+Access key: k7m2-9xqa-4h1d
+```
 Later connections to a trusted peer need no key:
 ```
 $ dropf connections connect 192.168.1.5:18181 --fingerprint <fingerprint>
@@ -463,6 +469,8 @@ The link can be used any number of times until it expires (10 minutes) or you re
 $ dropf quickshare add C:\cat_photo.jpg --secret my-passphrase
 ```
 The archive is encrypted with your password instead of a generated one. Choose a long passphrase: ZIP passwords can be attacked offline once someone has the file.
+
+Leave out the value (`--secret` alone) to be asked for the password, so it does not appear in the process list or in the shell history.
 
 Other commands: `dropf quickshare ls`, `dropf quickshare show <id> --qrcode`, `dropf quickshare rm-all`.
 

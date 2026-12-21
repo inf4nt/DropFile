@@ -25,7 +25,14 @@ public class QuickShareAddCommand extends AbstractCommandHttpHandler<ApiQuickSha
     @CommandLine.Parameters(index = "0", description = "File path")
     private File file;
 
-    @CommandLine.Option(names = {"--secret"}, description = "Secret password")
+    @CommandLine.Option(
+            names = {"--secret"},
+            arity = "0..1",
+            interactive = true,
+            echo = true,
+            prompt = "Secret password: ",
+            description = "Secret password. Without a value, the password is asked for"
+    )
     private String secret;
 
     @CommandLine.Option(
@@ -59,6 +66,9 @@ public class QuickShareAddCommand extends AbstractCommandHttpHandler<ApiQuickSha
 
     @Override
     public HttpResponse<byte[]> execute() throws Exception {
+        if (secret != null && secret.isBlank()) {
+            throw new IllegalArgumentException("Secret password cannot be empty");
+        }
         return daemonClient.quickShareAdd(file.toPath().toAbsolutePath().normalize().toString(), singleUse, secure, secret);
     }
 

@@ -11,7 +11,7 @@ Out of scope on purpose: backward compatibility, data migrations and protocol ve
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 2.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 1.
 
 **Medium**
 
@@ -33,7 +33,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 0, low 2.
 - [x] 4.4 All chunks of a download are queued at once on a shared FIFO pool
 - [ ] 5.1 The CLI does not authenticate the daemon
 - [x] 5.2 Peer-supplied strings reach the terminal without control-character filtering
-- [ ] 5.3 Secrets are passed as command-line arguments
+- [x] 5.3 Secrets are passed as command-line arguments
 - [x] 6.1 A UDP datagram flood can starve HTTP handling
 - [x] 6.2 The replay-protection map grows between purges
 
@@ -185,8 +185,8 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 - **Where:** `ConnectCommand.java:38-39` (`--secret <access-key>`); `QuickShareAddCommand.java:28-29` (`--secret`, an optional password of the user's choice for the secure archive).
 - **Scenario:** on Linux without `hidepid`, any local user can read `/proc/<pid>/cmdline` while the CLI JVM runs, which includes a few seconds of Spring Boot startup before the request is sent. User B polls `/proc`, sees the access key and pairs with the remote node before A's daemon does: the key is single-use, so the first one wins. The key also stays in the shell history.
-- **Status:** confirmed by code; winning the race is an assumption.
-- **Fix:** read secrets interactively (picocli `interactive = true`), from stdin or from an environment variable.
+- **Status:** fixed as an opt-in, without a test. Confirmed by code; winning the race is an assumption.
+- **Fix (applied):** `--secret` without a value asks for the secret after the command has started (picocli `interactive = true`, `arity = "0..1"`), so it is not in the process arguments or in the shell history. The input is visible (`echo = true`): the point is to keep the secret out of the arguments, and a visible value shows a failed paste or a typo in a password. An empty value is an error. `--secret <value>` still works for scripts, and the command that `access generate` prints still contains the key, so the protection applies only when the user leaves the value out (see `README.md`). The spinner is stopped before picocli parses the arguments, because the question is asked during parsing.
 
 ### Area 6: concurrency and resources
 
