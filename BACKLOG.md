@@ -6,12 +6,13 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 4.
+Open: 5.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
 - [ ] 3. Release builds run the whole test suite again in every target (tech)
 - [ ] 4. Run the whole test suite on Linux from a Windows machine (tech)
+- [ ] 5. A convenient way to connect with an access key (feature)
 
 ## Items
 
@@ -47,3 +48,9 @@ docker run --rm -v "${PWD}:/src:ro" -v dropfile-m2:/root/.m2 maven:3.9.13-amazon
 ```
 
 Proposal: put it into `development/` as a script next to the other development scripts, with a line in `development/README.md`. It may become unnecessary once item 1 is done.
+
+### 5. A convenient way to connect with an access key (feature)
+
+Make `dropf connections connect` convenient again. Today the user takes the command from the QR code (or copies it) and then has to type the access key by hand: the command ends with `--secret`, and the program asks `Access key:`. Before the fix for audit 5.3 one scan or one paste was enough, so the extra step is a consequence of that fix.
+
+Constraint: the key must not come back into the process arguments or into the shell history, because shared machines are supported (see `CLAUDE.md`, "Machines shared with other users").
