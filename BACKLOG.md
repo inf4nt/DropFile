@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 6.
+Open: 7.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -14,6 +14,7 @@ Open: 6.
 - [ ] 4. Run the whole test suite on Linux from a Windows machine (tech)
 - [ ] 5. A convenient way to connect with an access key (feature)
 - [ ] 6. The CLI has to verify that it talks to its own daemon (bug, audit 5.1)
+- [ ] 7. Automated tests that every declared resource limit actually holds, on every endpoint (tech)
 
 ## Items
 
@@ -88,3 +89,23 @@ An honest daemon of another user on the same port is not an attack: it has anoth
 - **RSA signature** with the node identity key of the daemon. Signing the response to a request is too late, the secrets are already gone, so it needs the same challenge before the request. It gives nothing over HMAC while the CLI can read `conf/`, adds key handling to the CLI, and an endpoint that signs data without a token with the node identity would need strict domain separation. Useful only for a CLI that has no access to the daemon's `conf/`.
 - **Unix socket** in a `0700` directory instead of the TCP port for `/api/*`. Another user cannot take it. A larger change, with Windows and Docker to check separately.
 - **A CLI tunnel like the peer tunnel** (handshake, session keys, commands). It would also allow managing a daemon over the network, which is a separate feature and not needed for this fix: every `/api` endpoint would become a command, the CLI would have to keep keys between runs, and the control plane, which can share any file of the user, would become reachable from outside.
+
+### 7. Automated tests that every declared resource limit actually holds, on every endpoint (tech)
+
+Audit 8.1 was exactly this kind of bug: a declared limit (the 128 KiB body cap) existed, but one request shape (a PUT/PATCH/DELETE with a form content type) bypassed it completely, because a filter upstream of the cap read the whole body first. Nothing short of actually sending an over-limit request and watching what happens would have caught it from reading the code alone. The idea: turn that kind of check into a standing, automated suite instead of a one-off manual reproduction, so the next bypass is caught by CI, not by a future audit.
+
+**What "limit" means here is not one thing — treat each of these as its own target, not a single generic test:**
+
+- the request body cap (`dropfile.daemon.server.servlet.input.stream.limit.max`, 128 KiB), enforced by `WatchdogRequestBodyLimiterFilter` — the fix for 8.1 shows this cap can be bypassed per request shape (method + content type), not just per endpoint, so the test matrix is endpoint × shape, not just a list of paths;
+- the tunnel chunk bounds (`dropfile.daemon.tunnel.server.chunk.limit.max`/`.min`);
+- the tunnel client's response cap (`dropfile.daemon.tunnel.client.stream.max-size`, 5 MiB);
+- places that currently have **no** limit at all, which this effort should also surface as a gap rather than skip: the CLI reading a daemon response (`AUDIT.md`, 10.2) and a quickshare folder archive's entry count (`AUDIT.md`, 9.1). "No limit configured where one is needed" is as much a finding as "a configured limit doesn't hold."
+
+**Design constraint, learned from the 8.1 regression test:** do not stream many real megabytes through a test to prove a cap holds — slow, and heap-sensitive in CI. Send `cap + a modest amount` (for example `cap + 64 KiB`) and assert the server read no more than `cap` (or close enough to prove the limiter engaged), not that it survived an unbounded stream. Where a live over-limit request is too costly or flaky to run every build (as for 8.1's own `OutOfMemoryError`), pin the structural cause instead (as `FormContentAndMultipartDisabledIntegrationTest` does: assert the vulnerable Spring Boot bean is simply not registered) and keep the live version as a manual, occasional check.
+
+**Where this overlaps with existing things — build on them, don't duplicate:**
+
+- Item 1 (the Testcontainers e2e module) is the natural home once there are enough of these tests to need a daemon running in a container; until then, a handful can live as ordinary `@SpringBootTest` classes in `dropfile-daemon`, the way `FormContentAndMultipartDisabledIntegrationTest` does.
+- The `finding-breaker` agent's OOM sweep (`.claude/agents/finding-breaker.md`) already enumerates the attack shapes to try per endpoint (form/multipart/chunked bodies, lying `Content-Length`, slow connections). That list is the right starting matrix for this item's test cases — write it down as permanent tests instead of only re-running it by hand through `/break-finding`.
+
+**Open questions to settle before writing tests:** the exact endpoint × shape matrix (start from the finding-breaker catalog); whether the CLI-reads-daemon-response gap (10.2) gets a cap at all before item 6's CLI/daemon authentication fix lands, since capping an unauthenticated read is less urgent once the daemon is authenticated; and whether "no limit configured" cases (9.1, 10.2) get fixed here or only get a regression test added once each is fixed under its own `AUDIT.md` entry.
