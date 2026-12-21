@@ -20,11 +20,11 @@ Out of scope on purpose, in both passes: backward compatibility, data migrations
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 1, medium 2, low 9.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 9.
 
 **High**
 
-- [ ] 8.1 PUT, PATCH and DELETE form bodies are read whole before any DropFile filter runs
+- [x] 8.1 PUT, PATCH and DELETE form bodies are read whole before any DropFile filter runs
 
 **Medium**
 
@@ -255,7 +255,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Access needed:** network access to the daemon port. No token, peer key, link or access key.
 - **Attacker gains:** denial of service of the whole daemon with one request. With bad timing, a thread dies on `OutOfMemoryError` and leaves the daemon broken until it is restarted (see 13.1).
 - **CWE:** CWE-770 (allocation of resources without limits), CWE-400 (uncontrolled resource consumption).
-- **Status:** reproduced.
+- **Status:** fixed. Reproduced before the fix:
   - Baseline: a `POST /s/t` with a 50 MB JSON body got a 404 after about 256 KiB had been sent. The cap works on the normal path.
   - A `PUT /s/t` with the form content type, a streamed body and no token ended in `java.lang.OutOfMemoryError: Java heap space` after about 67 MB had been sent.
     - The stack is `StreamUtils.copyToString` ← `FormHttpMessageConverter.read` ← `FormContentFilter.parseIfNecessary` ← `CharacterEncodingFilter`. No DropFile filter is in it.
@@ -264,11 +264,9 @@ Missing negative tests have their own checklist under [Missing negative tests](#
   - In these runs, the error was thrown only in request threads, and the daemon recovered: `dropf daemon status` answered afterwards. An `OutOfMemoryError` in a platform thread was not reproduced.
   - Related: multipart POST bodies also skip the cap, but they stay within Boot's multipart limits (1 MB per file, 10 MB per request). A 9 MB multipart body was read for about 1.5 MB before the 404, and a 30 MB one was refused at once.
   - `FormContentFilter` handles only PUT, PATCH and DELETE, so POST form bodies do not reach it.
-- **Fix direction:**
-  - Set `spring.mvc.formcontent.filter.enabled=false` and `spring.servlet.multipart.enabled=false`, since no endpoint takes form or multipart bodies.
-  - Alternatively, register the body cap as a servlet filter that runs before every other filter.
-  - Add a test that a large form-encoded PUT is cut at the cap.
-  - 13.1 covers what the JVM should do if an `OutOfMemoryError` happens anyway.
+- **Fix (applied):** `spring.mvc.formcontent.filter.enabled=false` and `spring.servlet.multipart.enabled=false` in `application.properties`, since no endpoint takes a form or multipart body (confirmed: no `MultipartFile`, no form `@RequestParam`, no `consumes = multipart/*` anywhere in the daemon). Neither Spring Boot bean is registered any more, so neither filter runs, on any path, for any method. Covered by `FormContentAndMultipartDisabledIntegrationTest`, which asserts both beans are absent from the context — a regression (for example from an unrelated Spring Boot upgrade that changes the default) is caught immediately, without needing to reproduce the `OutOfMemoryError` itself in CI.
+- **Left as it is:** registering the body cap as its own servlet filter, running before every other filter regardless of what Spring Boot auto-configures, was considered and dropped: disabling the two filters that bypass the cap is simpler and removes the risk entirely, since nothing in the daemon needs either of them.
+- **Not yet done:** 13.1 (the JVM should exit on `OutOfMemoryError` instead of continuing in a broken state) is still open and still worth doing as defense in depth.
 
 ### Area 9: quickshare archives (second pass)
 
@@ -730,8 +728,8 @@ Current state:
 
 ## Tests that would pin the second-pass fixes
 
-- [ ] A form-encoded PUT, PATCH or DELETE body larger than the cap is cut off, with no `OutOfMemoryError` (8.1).
-- [ ] A multipart body larger than the cap is refused (8.1).
+- [x] A form-encoded PUT, PATCH or DELETE body larger than the cap is cut off, with no `OutOfMemoryError` (8.1) — pinned at the root cause instead: `FormContentAndMultipartDisabledIntegrationTest` asserts neither filter is registered, so the vulnerable code path cannot run at all. A live oversized-PUT reproduction was not added as an automated test (it needs an actual multi-megabyte streamed body, which is slow and heap-sensitive to run in CI); `finding-breaker`/`break-finding` can still be used by hand to re-confirm the live behavior.
+- [x] A multipart body larger than the cap is refused (8.1) — same caveat: `FormContentAndMultipartDisabledIntegrationTest` pins down that no `MultipartResolver` is registered, rather than driving a live oversized multipart POST.
 - [ ] With one carrier, a folder archive of many files does not delay a concurrent request beyond a set bound (9.1).
 - [ ] On Linux, a file name with backslashes produces no entry name with `..` (9.2).
 - [ ] An error body with ESC, BEL, CR and LF is printed escaped by the CLI and logged escaped by the daemon (10.1).
