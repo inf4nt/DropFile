@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -306,6 +307,186 @@ class TunnelClientRefreshableSessionDecoratorTest {
         verify(apiHandshakeFacade, times(1)).systemHandshakeExtend(eq(FINGERPRINT), any());
     }
 
+    /**
+     * The age of a session is the later of the user update and the system update, so a session that was extended by
+     * either one is fresh.
+     */
+    @Test
+    void stream_ShouldUseTheLaterOfUpdatedAndSystemUpdated() throws Exception {
+        Instant now = Instant.now();
+        Instant old = now.minus(Duration.ofHours(2));
+        when(tunnelClient.stream(any())).thenAnswer(_ -> new ByteArrayInputStream(new byte[]{1}));
+
+        UUID userExtended = UUID.randomUUID();
+        trustedOutStore.save(FINGERPRINT, trustedOut(userExtended, now, old));
+        sessionOutStore.save(FINGERPRINT, sessionOut(userExtended));
+        underTest.stream(request());
+
+        UUID systemExtended = UUID.randomUUID();
+        trustedOutStore.save(FINGERPRINT, trustedOut(systemExtended, old, now));
+        sessionOutStore.save(FINGERPRINT, sessionOut(systemExtended));
+        underTest.stream(request());
+
+        verify(apiHandshakeFacade, never()).systemHandshakeExtend(any(), any());
+    }
+
+    @Test
+    void stream_ShouldNotMarkTheSessionSuspect_WhenTheRetryFailureWasCausedByAnInterrupt() throws Exception {
+        putSession(UUID.randomUUID(), Instant.now());
+        TunnelClientProtocolException interrupted = new TunnelClientProtocolException(
+                "interrupted", new InterruptedException()
+        );
+        InputStream response = new ByteArrayInputStream(new byte[]{1});
+        when(tunnelClient.stream(any()))
+                .thenThrow(new TunnelClientProtocolException("404"))
+                .thenThrow(interrupted)
+                .thenReturn(response);
+
+        TunnelClientProtocolException thrown = assertThrows(
+                TunnelClientProtocolException.class, () -> underTest.stream(request())
+        );
+        assertSame(interrupted, thrown);
+        verify(apiHandshakeFacade, times(1)).systemHandshakeExtend(eq(FINGERPRINT), any());
+
+        // An interrupt says nothing about the session, so the next request does not refresh it again.
+        assertSame(response, underTest.stream(request()));
+        verify(apiHandshakeFacade, times(1)).systemHandshakeExtend(eq(FINGERPRINT), any());
+    }
+
+    @Test
+    void purge_ShouldForgetTheSuspectSessionOfAConnectionThatIsGone() throws Exception {
+        Instant now = Instant.now();
+        putSession(UUID.randomUUID(), now);
+        when(tunnelClient.stream(any()))
+                .thenThrow(new TunnelClientProtocolException("404"))
+                .thenThrow(new TunnelClientProtocolException("404"))
+                .thenAnswer(_ -> new ByteArrayInputStream(new byte[]{1}));
+        assertThrows(TunnelClientProtocolException.class, () -> underTest.stream(request()));
+        verify(apiHandshakeFacade, times(1)).systemHandshakeExtend(eq(FINGERPRINT), any());
+
+        // The connection is removed and then paired again. Its session is older than the failure that was recorded,
+        // so a suspect entry that survived the purge would make the new connection refresh at once.
+        trustedOutStore.remove(FINGERPRINT);
+        sessionOutStore.remove(FINGERPRINT);
+        underTest.purge();
+        putSession(UUID.randomUUID(), now.minus(Duration.ofMinutes(1)));
+
+        underTest.stream(request());
+
+        verify(apiHandshakeFacade, times(1)).systemHandshakeExtend(eq(FINGERPRINT), any());
+    }
+
+    /**
+     * The session is refreshed before the request is sent, and then the request fails. The failure belongs to the new
+     * session, so it is dated after that refresh and the session is refreshed again.
+     */
+    @Test
+    void stream_ShouldRefreshAgainAfterAFailure_WhenTheSessionWasRefreshedBeforeSending() throws Exception {
+        putSession(UUID.randomUUID(), Instant.now().minus(Duration.ofHours(2)));
+        InputStream response = new ByteArrayInputStream(new byte[]{1});
+        when(tunnelClient.stream(any()))
+                .thenThrow(new TunnelClientProtocolException("404"))
+                .thenReturn(response);
+
+        assertSame(response, underTest.stream(request()));
+
+        verify(apiHandshakeFacade, times(2)).systemHandshakeExtend(eq(FINGERPRINT), any());
+        verify(tunnelClient, times(2)).stream(any());
+    }
+
+    /**
+     * A request that succeeds while the session is suspect, and before any refresh, says nothing about the failure
+     * that made it suspect: the next request still has to refresh the session.
+     */
+    @Test
+    void stream_ShouldKeepTheSuspect_WhenARequestInFlightSucceedsBeforeTheSessionWasRefreshed() throws Exception {
+        putSession(UUID.randomUUID(), Instant.now());
+        AtomicBoolean refreshFails = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            if (refreshFails.get()) {
+                throw new ExecutionException("handshake failed", new IOException("down"));
+            }
+            sleepToSeparateInstants();
+            putSession(UUID.randomUUID(), Instant.now());
+            return null;
+        }).when(apiHandshakeFacade).systemHandshakeExtend(eq(FINGERPRINT), any());
+
+        CountDownLatch sent = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        InputStream response = new ByteArrayInputStream(new byte[]{1});
+        when(tunnelClient.stream(any())).thenAnswer(_ -> {
+            int call = calls.incrementAndGet();
+            if (call == 1) {
+                sent.countDown();
+                release.await(10, TimeUnit.SECONDS);
+                return response;
+            }
+            if (call == 2) {
+                throw new TunnelClientProtocolException("404");
+            }
+            return response;
+        });
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<InputStream> succeeding = executor.submit(() -> underTest.stream(request()));
+            assertTrue(sent.await(10, TimeUnit.SECONDS));
+
+            // The second request fails and its refresh fails too, so the session stays suspect and is not replaced.
+            Future<InputStream> failing = executor.submit(() -> underTest.stream(request()));
+            assertThrows(ExecutionException.class, () -> failing.get(10, TimeUnit.SECONDS));
+            verify(apiHandshakeFacade, times(1)).systemHandshakeExtend(eq(FINGERPRINT), any());
+
+            release.countDown();
+            assertSame(response, succeeding.get(10, TimeUnit.SECONDS));
+        }
+
+        refreshFails.set(false);
+        assertSame(response, underTest.stream(request()));
+
+        verify(apiHandshakeFacade, times(2)).systemHandshakeExtend(eq(FINGERPRINT), any());
+    }
+
+    @Test
+    void stream_ShouldNotExtend_WhenTheSessionChangesWhileTheAddressIsResolved() throws Exception {
+        putSession(UUID.randomUUID(), Instant.now().minus(Duration.ofHours(2)));
+        // Another thread finishes its refresh while this one is still looking for an address.
+        doAnswer(invocation -> {
+            sleepToSeparateInstants();
+            putSession(UUID.randomUUID(), Instant.now());
+            return ADDRESS;
+        }).when(apiHandshakeFacade).getAvailableHandshakeAddress(FINGERPRINT);
+        InputStream response = new ByteArrayInputStream(new byte[]{1});
+        when(tunnelClient.stream(any())).thenReturn(response);
+
+        assertSame(response, underTest.stream(request()));
+
+        verify(apiHandshakeFacade, never()).systemHandshakeExtend(any(), any());
+    }
+
+    @Test
+    void stream_ShouldRefreshOnlyAfterTheSessionTtl() throws Exception {
+        when(tunnelClient.stream(any())).thenAnswer(_ -> new ByteArrayInputStream(new byte[]{1}));
+
+        putSession(UUID.randomUUID(), Instant.now().minus(Duration.ofMinutes(59)));
+        underTest.stream(request());
+        verify(apiHandshakeFacade, never()).systemHandshakeExtend(any(), any());
+
+        putSession(UUID.randomUUID(), Instant.now().minus(Duration.ofMinutes(61)));
+        underTest.stream(request());
+        verify(apiHandshakeFacade, times(1)).systemHandshakeExtend(eq(FINGERPRINT), any());
+    }
+
+    @Test
+    void stream_ShouldRefresh_WhenThereIsNoSessionForTheConnection() throws Exception {
+        trustedOutStore.save(FINGERPRINT, trustedOut(UUID.randomUUID(), Instant.now()));
+        when(tunnelClient.stream(any())).thenAnswer(_ -> new ByteArrayInputStream(new byte[]{1}));
+
+        underTest.stream(request());
+
+        verify(apiHandshakeFacade, times(1)).systemHandshakeExtend(eq(FINGERPRINT), any());
+    }
+
     private TunnelClient.Request request() {
         return TunnelClient.Request.builder("command", FINGERPRINT).build();
     }
@@ -316,13 +497,17 @@ class TunnelClientRefreshableSessionDecoratorTest {
     }
 
     private HandshakeTrustedOutStore.TrustedOut trustedOut(UUID sessionId, Instant updated) {
+        return trustedOut(sessionId, updated, updated);
+    }
+
+    private HandshakeTrustedOutStore.TrustedOut trustedOut(UUID sessionId, Instant updated, Instant systemUpdated) {
         return new HandshakeTrustedOutStore.TrustedOut(
                 new HandshakeTrustedOutStore.HandshakeKeys(new byte[]{1}, new byte[]{2}, new byte[]{3}),
                 new HandshakeTrustedOutStore.NodeKeys(new byte[]{4}),
                 List.of(new HandshakeTrustedOutStore.AddressEnvelope(ADDRESS, updated)),
                 sessionId,
                 updated,
-                updated,
+                systemUpdated,
                 updated
         );
     }

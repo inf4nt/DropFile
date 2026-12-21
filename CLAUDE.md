@@ -11,7 +11,11 @@ mvn clean verify                      # what CI runs (.github/workflows/ci-cd.ym
 mvn package                           # builds the daemon and CLI jars used by development/ scripts
 mvn -pl dropfile-daemon -am test -Dtest=ClassName -Dsurefire.failIfNoSpecifiedTests=false        # single test class
 mvn -pl dropfile-daemon -am test -Dtest='ClassName#method' -Dsurefire.failIfNoSpecifiedTests=false # single method
+# mutation testing of one class, run by hand (the `mutation` profile of dropfile-daemon; the report is in dropfile-daemon/target/pit-reports)
+mvn -P mutation -pl dropfile-daemon -am test-compile dependency:properties org.pitest:pitest-maven:1.31.0:mutationCoverage -DtargetClasses='com.evolution.dropfiledaemon.pkg.ClassName*' -DtargetTests='com.evolution.dropfiledaemon.pkg.ClassNameTest'
 ```
+
+The `verify-tests` skill (agent `test-gap-reviewer`) uses this and hand-made mutations to check that the tests of a change notice wrong code. It works in a copy of the repository, never in the working tree.
 
 Inter-module dependencies resolve through `${project.version}`, so build from the root (or use `-am`) after changing `dropfile-common` or `dropfile-store`. When you bump the version, update every module `pom.xml` as well as the root one.
 
