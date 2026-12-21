@@ -171,7 +171,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 - **Where:** `DaemonClient.java:278-299`: requests with the Bearer token go to `127.0.0.1:18181`, and nothing checks who answers. `DaemonStartCommand.java:32-33` and `:85-88` (`isDaemonReachable`): any 200 response to `GET /api/daemon/ping` counts as "Daemon is already running", and the real daemon is not started.
 - **Scenario:** a multi-user host. User A's daemon has shut itself down after 30 minutes of inactivity. User B binds `127.0.0.1:18181` with a server that answers 200 to everything. A runs `dropf daemon start` and sees "Daemon is already running". A then runs `dropf connections connect 203.0.113.5:18181 --secret abcd-efgh-jkmn`, and the access key goes to B. Within the key's 10 minutes B pairs with the remote node in A's place and gets access to its shares. B also sees the paths A passes to `share add` and `quickshare add`. The attack works even with a correctly restricted `conf/`, so it does not depend on 3.1.
-- **Status:** confirmed by code. Needs a hostile local user.
+- **Status:** confirmed by code, not reproduced. Needs a hostile local user. Open, will be fixed: the plan and the options that were discussed are in [`BACKLOG.md`, item 6](BACKLOG.md#6-the-cli-has-to-verify-that-it-talks-to-its-own-daemon-bug-audit-51).
 - **Fix:** make the daemon prove that it knows the token, for example by returning HMAC(token, request nonce) in a header that the CLI checks. Alternatively, use a Unix socket in a 0700 directory.
 
 #### 5.2 [low] Peer-supplied strings reach the terminal without control-character filtering

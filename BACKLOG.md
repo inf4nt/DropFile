@@ -1,18 +1,19 @@
 # Backlog
 
-Features, bug fixes and technical work that are planned but not done. Security findings are not tracked here: they live in `AUDIT.md`.
+Features, bug fixes and technical work that are planned but not done. Security findings are tracked in `AUDIT.md`; an item here may hold the plan for one of them.
 
 Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is not deleted: it is checked off and gets the commit that closed it.
 
 ## Tracker
 
-Open: 5.
+Open: 6.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
 - [ ] 3. Release builds run the whole test suite again in every target (tech)
 - [ ] 4. Run the whole test suite on Linux from a Windows machine (tech)
 - [ ] 5. A convenient way to connect with an access key (feature)
+- [ ] 6. The CLI has to verify that it talks to its own daemon (bug, audit 5.1)
 
 ## Items
 
@@ -54,3 +55,36 @@ Proposal: put it into `development/` as a script next to the other development s
 Make `dropf connections connect` convenient again. Today the user takes the command from the QR code (or copies it) and then has to type the access key by hand: the command ends with `--secret`, and the program asks `Access key:`. Before the fix for audit 5.3 one scan or one paste was enough, so the extra step is a consequence of that fix.
 
 Constraint: the key must not come back into the process arguments or into the shell history, because shared machines are supported (see `CLAUDE.md`, "Machines shared with other users").
+
+### 6. The CLI has to verify that it talks to its own daemon (bug, audit 5.1)
+
+**Cause.** The check works in one direction only. The daemon verifies the CLI by the Bearer token; the CLI verifies nothing and trusts whatever answers on `127.0.0.1:18181`. The port belongs to the machine, not to a user account: while the daemon is stopped (for example after the idle shutdown), any local user can listen on it, without root and without access to the DropFile folder.
+
+**Attack.** Shared machines are supported (see `CLAUDE.md`, "Machines shared with other users"), so this is in scope.
+
+1. The daemon of user A is stopped. User B listens on `127.0.0.1:18181` with a program that accepts any token and answers `200`.
+2. A runs `dropf daemon start`. The CLI pings the port, gets `200` and prints "Daemon is already running", so the real daemon is not started.
+3. A runs `dropf connections connect <address> --secret` and types the access key.
+4. The CLI sends the access key and the token to B's program in plain text.
+5. B pairs with the remote node in A's place, within the 10-minute lifetime of the key, and gets access to its shares. B also sees everything else A sends to the daemon: paths in `share add` and `quickshare add`, quickshare passwords.
+
+An honest daemon of another user on the same port is not an attack: it has another token and answers `404`, so A only gets errors. The attack needs a program that pretends to be A's daemon. It was described from the code and was not reproduced.
+
+**Preferred fix: encrypt the CLI ↔ daemon traffic with keys derived from the token.** Both sides already know the token (`conf/.daemon.bin`), and ChaCha20-Poly1305 authenticates what it encrypts, so a message that decrypts proves that the other side knows the token.
+
+- The token itself is never sent. A fake daemon receives only ciphertext, so no separate check round is needed and there is no gap between a check and the request.
+- Two keys, for requests and for responses, derived with HKDF with their own labels in `CryptoDomainSeparationConstants`. With one key a fake daemon could send the CLI its own request back as a response.
+- The response is bound to its request (the request id in the AAD), so a response of another call cannot be substituted.
+- Requests without a body (`GET`) carry something encrypted too, otherwise the daemon cannot verify the CLI.
+- The CLI treats a plain-text error (for example `404`) as proof of nothing. "Already running" only after a `ping` response that decrypts.
+- Paths and query parameters stay visible, so no secret may be put there.
+- A replay of a captured request is of little use: the daemon generates a new token on every start.
+- Cost: a filter on the daemon that decrypts `/api/*` requests and encrypts the responses, and `DaemonClient` on the CLI side. Calling the API with `curl` and a Bearer token stops working.
+- Write a short specification in `specs/` first: message format, keys, AAD, behavior on errors.
+
+**Other options that were discussed:**
+
+- **HMAC challenge.** The CLI sends a random number without the token, the daemon answers `HMAC(token, number)`, and only then the CLI sends the token and the request. Less code (one endpoint without a token, one check), but secrets still travel in plain text after the check, and the port could change hands between the check and the request. The check has to come before the token is sent: a fake daemon that received the token could answer correctly.
+- **RSA signature** with the node identity key of the daemon. Signing the response to a request is too late, the secrets are already gone, so it needs the same challenge before the request. It gives nothing over HMAC while the CLI can read `conf/`, adds key handling to the CLI, and an endpoint that signs data without a token with the node identity would need strict domain separation. Useful only for a CLI that has no access to the daemon's `conf/`.
+- **Unix socket** in a `0700` directory instead of the TCP port for `/api/*`. Another user cannot take it. A larger change, with Windows and Docker to check separately.
+- **A CLI tunnel like the peer tunnel** (handshake, session keys, commands). It would also allow managing a daemon over the network, which is a separate feature and not needed for this fix: every `/api` endpoint would become a command, the CLI would have to keep keys between runs, and the control plane, which can share any file of the user, would become reachable from outside.
