@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 7.
+Open: 8.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -15,6 +15,7 @@ Open: 7.
 - [ ] 5. A convenient way to connect with an access key (feature)
 - [ ] 6. The CLI has to verify that it talks to its own daemon (bug, audit 5.1)
 - [ ] 7. Automated tests that every declared resource limit actually holds, on every endpoint (tech)
+- [ ] 8. Move to Spring Boot 4.2.x or higher (tech, audit 14.1/14.2)
 
 ## Items
 
@@ -108,3 +109,17 @@ Audit 8.1 was exactly this kind of bug: a declared limit (the 128 KiB body cap) 
 **Where this overlaps with the agent, build on it:** the `finding-breaker` agent's OOM sweep (`.claude/agents/finding-breaker.md`) already enumerates the attack shapes to try per endpoint (form/multipart/chunked bodies, lying `Content-Length`, slow connections). That list is the right starting matrix for this item's test cases — write it down as permanent tests instead of only re-running it by hand through `/break-finding`.
 
 **Open questions to settle before writing tests:** the exact endpoint × shape matrix (start from the finding-breaker catalog); whether the CLI-reads-daemon-response gap (10.2) gets a cap at all before item 6's CLI/daemon authentication fix lands, since capping an unauthenticated read is less urgent once the daemon is authenticated; and whether "no limit configured" cases (9.1, 10.2) get fixed here or only get a regression test added once each is fixed under its own `AUDIT.md` entry.
+
+### 8. Move to Spring Boot 4.2.x or higher (tech, audit 14.1/14.2)
+
+**Cause.** `dropfile-daemon/pom.xml` (and the other 4 module `pom.xml` files) pin `spring-boot-starter-parent` to `4.1.0`, which manages Tomcat 11.0.22. `AUDIT.md` 14.1 and 14.2 list the outdated bundled dependencies (Tomcat, Spring Framework, Spring Security, jackson-core, Logback) this drags along.
+
+**Target line: 4.2.x, not just the next 4.1.x patch.** The smallest fix for 14.1 alone would be `4.1.4` (the earliest 4.1.x patch whose BOM pins `tomcat.version` to 11.0.30, researched 2026-12-22: 4.1.3 → Tomcat 11.0.27, 4.1.4 → Tomcat 11.0.30). The maintainer chose to move to the 4.2.x line instead, so this item tracks that larger move, not the one-patch bump.
+
+**Plan.**
+
+1. Bump `spring-boot-starter-parent`'s `<version>` to `4.2.x` (latest patch at the time, currently `4.2.1`) in every module `pom.xml` (per `CLAUDE.md`, all 5 must match).
+2. Re-check the rest of 14.2's table against whatever 4.2.x actually manages (Spring Framework, Spring Security, jackson-core, Logback, zip4j) — the versions cited there were checked against 4.1.3's BOM and may be stale after this move.
+3. `mvn clean verify`.
+4. Update `AUDIT.md` 14.1 and 14.2 to the new versions and re-run `/verify-audit`.
+5. Check `development/README.md` and anything else that names the Spring Boot version.
