@@ -24,7 +24,7 @@ import static org.mockito.Mockito.when;
 
 class GlobalOncePerRequestFilterTest {
 
-    private static final String API_PATH = "/api/daemon/status";
+    private static final String ANY_API_PREFIXED_PATH = "/api/does-not-need-to-exist";
 
     private static final String PEER_PATH = "/s/t";
 
@@ -54,7 +54,7 @@ class GlobalOncePerRequestFilterTest {
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.1", "127.0.0.2", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1"})
     void api_loopbackAddressAndValidToken_passesToChain(String remoteAddr) throws Exception {
-        MockHttpServletRequest request = request(API_PATH, remoteAddr);
+        MockHttpServletRequest request = request(ANY_API_PREFIXED_PATH, remoteAddr);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
@@ -68,7 +68,7 @@ class GlobalOncePerRequestFilterTest {
     @ParameterizedTest
     @ValueSource(strings = {LAN_ADDRESS, "10.0.0.1", "172.17.0.1", "8.8.8.8", "2001:db8::1", "fe80::1%eth0"})
     void api_nonLoopbackAddressAndValidToken_returns404AndSkipsTokenAndActivity(String remoteAddr) throws Exception {
-        MockHttpServletRequest request = request(API_PATH, remoteAddr);
+        MockHttpServletRequest request = request(ANY_API_PREFIXED_PATH, remoteAddr);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
@@ -84,7 +84,7 @@ class GlobalOncePerRequestFilterTest {
 
     @Test
     void api_hostHeaderIsLoopbackButSourceIsNot_returns404() throws Exception {
-        MockHttpServletRequest request = request(API_PATH, LAN_ADDRESS);
+        MockHttpServletRequest request = request(ANY_API_PREFIXED_PATH, LAN_ADDRESS);
         request.addHeader("Host", LOOPBACK_V4);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
@@ -97,7 +97,7 @@ class GlobalOncePerRequestFilterTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "   ", "not-an-ip", "1.2.3", "999.1.1.1.1", "::1/128"})
     void api_blankOrUnparsableAddress_returns404(String remoteAddr) throws Exception {
-        MockHttpServletRequest request = request(API_PATH, remoteAddr);
+        MockHttpServletRequest request = request(ANY_API_PREFIXED_PATH, remoteAddr);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
@@ -109,7 +109,7 @@ class GlobalOncePerRequestFilterTest {
 
     @Test
     void api_nullAddress_returns404() throws Exception {
-        MockHttpServletRequest request = request(API_PATH, null);
+        MockHttpServletRequest request = request(ANY_API_PREFIXED_PATH, null);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
@@ -121,7 +121,7 @@ class GlobalOncePerRequestFilterTest {
     @Test
     void api_loopbackAddressAndInvalidToken_returns404() throws Exception {
         when(tokenService.isValid(any())).thenReturn(false);
-        MockHttpServletRequest request = request(API_PATH, LOOPBACK_V4);
+        MockHttpServletRequest request = request(ANY_API_PREFIXED_PATH, LOOPBACK_V4);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
@@ -135,7 +135,7 @@ class GlobalOncePerRequestFilterTest {
     void api_loopbackAddressAndMissingToken_returns404() throws Exception {
         when(tokenService.extractToken(any())).thenReturn(null);
         when(tokenService.isValid(null)).thenReturn(false);
-        MockHttpServletRequest request = request(API_PATH, LOOPBACK_V4);
+        MockHttpServletRequest request = request(ANY_API_PREFIXED_PATH, LOOPBACK_V4);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
