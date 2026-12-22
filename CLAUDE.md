@@ -17,7 +17,9 @@ mvn -P mutation -pl dropfile-daemon -am test-compile dependency:properties org.p
 
 The `verify-tests` skill (agent `test-gap-reviewer`) uses this and hand-made mutations to check that the tests of a change notice wrong code. It works in a copy of the repository, never in the working tree.
 
-The `break-finding` skill (agent `finding-breaker`) tries to actually trigger a finding from `AUDIT.md`, or a new attack idea, against a real build: a single local daemon, a two-user Docker container when the finding needs a hostile local account, or a small standalone harness against a bundled library. It also works in a copy, never in the working tree, and reports Reproduced / Partly reproduced / Not reproduced / Confirmed by code only with evidence, never a severity judgment.
+The `break-finding` skill checks a finding from `AUDIT.md`, or a new attack idea, against a real build in three separate agent runs: `finding-confirmer` reads the code and fixes the success criterion, `finding-breaker` attacks (a local daemon, a capped or two-user Docker container, or a harness against a bundled library) and leaves a reproduction script, and `finding-confirmer` re-runs that script without seeing the attack report. Both work in copies, never in the working tree, and give evidence, never a severity judgment.
+
+The `run-audit` skill (agent `security-auditor`) looks for new findings by reading the code, and `verify-audit` (agent `audit-fact-checker`) checks that the files, classes, endpoints, properties and commits cited in `AUDIT.md` exist.
 
 Inter-module dependencies resolve through `${project.version}`, so build from the root (or use `-am`) after changing `dropfile-common` or `dropfile-store`. When you bump the version, update every module `pom.xml` as well as the root one.
 

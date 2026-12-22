@@ -285,7 +285,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Scenario:**
   - The owner shares a folder with 100,000 small files and sends the link. Such a folder can be a photo library, a source tree with `node_modules`, or a mail archive.
   - While the recipient downloads it, the daemon answers nothing else for minutes. Peers time out, and the CLI reports the daemon as unreachable.
-  - Three such downloads at once need about 260 MB of heap for these structures alone, which is more than the default 256 MB.
+  - Several such downloads at once exhaust the default 256 MB heap: the estimate was three (about 260 MB for these structures alone), the measurement is five (see Status).
 - **Relation to 6.1:** the mechanism is the same as in the accepted UDP flood: one carrier and a loop that does not park. This finding gives the measurement that 6.1 lacked. It is not the fuse class: it needs no flood, only a single honest download.
 - **Access needed:** a quickshare link to a large folder; an honest recipient is enough. Whoever gets the link within its 10-minute TTL can do the same, for example a preview bot that downloads or the reader of a forwarded message. A single-use link allows one download.
 - **Attacker gains:** the daemon is unavailable to all peers and to the local CLI for minutes per download. Concurrent downloads can cause an `OutOfMemoryError`.
@@ -306,12 +306,12 @@ Missing negative tests have their own checklist under [Missing negative tests](#
     - The download took 23.5 s.
     - A request sent 3 s in waited 20.4 s; later ones took 25 ms and 2.6 ms.
     - The reader was `curl` on the same machine, which never makes the writer wait. Over a slower network the writer parks on the socket more often, so the stall is probably shorter (not measured).
-  - The out-of-memory case with three concurrent downloads was computed, not run; one download was estimated to bring the old generation of the heap to 139 MB. Driven for real afterwards (`finding-breaker`, 2026-12-22, commit `4a984f86`), against a real two-container Docker harness with the real launcher limits (`-XX:ActiveProcessorCount=1 -Xmx256m -Xms64m`, container capped at `--memory 512m --cpus 1`) and the audit's own named scale (100,000 files):
-    - At 3, 6, 10 and 15 fully concurrent secure-mode folder downloads of the same 100,000-file link, container memory peaked at 487–500 MiB of the 512 MiB container cap and showed no growth trend from 6 to 15 concurrent downloads; the daemon never crashed and no `OutOfMemoryError` appeared in the log at any concurrency level tried, up to 5× the scenario's "three at once."
-    - The stall itself is confirmed worse than written here, against the real control-plane path this time: `finding-breaker`'s run named `GET /api/status`, which is not a real endpoint of this daemon, so that specific number was retracted and re-measured directly (no Docker, a local daemon with the same `-Xmx256m -XX:ActiveProcessorCount=1`, a real secure single-use link over a 20,000-file folder, `dropf daemon status` — the CLI command that calls the real `GET /api/daemon/ping` with the real token). The first `daemon status` issued right after the download started took 47.5 s to answer, matching the download's own 47.7 s end to end; calls issued after the download finished answered in about 1.5 s (dominated by the CLI's own JVM startup, not the daemon). The CLI's own reachability check is confirmed to stall for the whole download, not inferred from a thread dump or from a request to a path that does not exist.
-    - The computed 260 MB-for-three-downloads figure does not hold at this measured file-count scale; the actual heap-attributable growth stayed well under the `-Xmx`. This does not rule out an `OutOfMemoryError` at a larger single folder, more concurrent downloads than 15, or a daemon already carrying other memory pressure (trust-store state, active tunnels) — none of which was tested.
-    - Once, across about eight concurrency runs, a 6-concurrent run produced one `HTTP 200` response whose body was silently truncated (12.1 of 14.76 MB) and failed zip validation, with nothing logged server-side; it did not reproduce on a repeat of the same run. The cause was not isolated (possibly a Docker NAT artifact rather than a daemon bug) — noted here as something to watch for, not as a separate finding, since it could not be reproduced on demand.
-    - The rate-limiter-fuse acceptance (`specs/rate-limiter-is-a-fuse.md`) was deliberately pushed against this same load (real downloads inside the quickshare permit limit, under the real heap cap) to see whether "slowdown" turns into "crash": it did not. The accepted bound held at the scale tested.
+  - The out-of-memory claim was run on 2026-12-22 at commit `f03758d6`: one script by `finding-breaker`, re-run by `finding-confirmer` in its own copy without seeing the first report. Conditions: Linux in Docker (`--memory 1g --cpus 1`), `-XX:ActiveProcessorCount=1 -Xmx256m -Xms64m`, 100,000 files, secure-mode downloads, one single-use link each, `curl` clients in the same container.
+    - **Three downloads, the figure in the scenario: not reproduced.** All downloads complete, no `OutOfMemoryError`, at most 188 MB of heap after GC (three confirmer runs, and the breaker's own).
+    - **Five downloads: reproduced.** `java.lang.OutOfMemoryError: Java heap space` and a heap dump in all three confirmer runs, about 40 s after the start. The fifth request got no archive byte and ended with 404; its connection stayed open while the others streamed. In one run two of the four 200 responses were also truncated, with broken zips.
+    - **The daemon can stay unreachable afterwards.** In two of the three runs the Tomcat thread `http-nio-18181-Poller` died of the error, and three later requests got no response within 12 s each, while the process kept running. In the third run the daemon recovered. A script cannot make this part certain; see also 13.1.
+    - The first `finding-breaker` run (commit `4a984f86`, 512 MB container) reported no `OutOfMemoryError` at up to 15 downloads. The runs above contradict it, and the cause of the difference is not known; do not rely on it. Its statement that the heap stayed well under `-Xmx` was never measured.
+  - The stall was also measured against the real control plane (local daemon, same JVM limits, 20,000 files): `dropf daemon status`, which calls `GET /api/daemon/info`, took 47.5 s during a download of 47.7 s, and about 1.5 s afterwards.
 - **Fix direction:**
   - Resolve the three daemon roots once, and compare paths that are already resolved. Check each file once, not twice.
   - Iterate the walk instead of collecting it.
@@ -437,7 +437,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Access needed:** whatever triggers the `OutOfMemoryError`. For 8.1, that is network access only.
 - **Attacker gains:** a temporary denial of service becomes one that lasts until someone restarts the daemon.
 - **CWE:** CWE-703 (improper check or handling of exceptional conditions).
-- **Status:** confirmed by code. The platform-thread case was not reproduced; in the 8.1 runs, the daemon recovered every time.
+- **Status:** partly reproduced. In the 8.1 runs the daemon recovered every time. With five concurrent folder downloads (9.1) the Tomcat poller thread died of an `OutOfMemoryError` and the daemon stopped answering while the process kept running, in two of three independent runs (commit `f03758d6`).
 - **Fix direction:**
   - Fix 8.1 first.
   - Then add `-XX:+ExitOnOutOfMemoryError` to the daemon launchers, so that a broken JVM exits. The user can start it again with `dropf start`. In Docker, a restart policy (13.2) brings it back on its own.
@@ -802,8 +802,8 @@ Recorded so that these parts are not re-audited from scratch.
 - **Read only in part:** `InetLocalAddressService`, `FileCompressionPolicyHelper`, `ExecutionProfiling`, the purge in `TunnelTrafficMonitor`, the multicast announcement sender, `LiveExecutionStrategy`, CLI utilities, and most CLI commands not named in the findings.
 - **Tests.** Mostly only the method names were read.
 - **Not reproduced:**
-  - an `OutOfMemoryError` in a platform thread (8.1, 13.1);
-  - an `OutOfMemoryError` from concurrent folder downloads (9.1) — tried for real up to 15 concurrent downloads of the audit's own 100,000-file scale (`finding-breaker`, 2026-12-22); it did not happen at that scale, see 9.1's Status for the measurements;
+  - an `OutOfMemoryError` in a platform thread through 8.1 (it was reproduced through 9.1, see there);
+  - an `OutOfMemoryError` from exactly three concurrent folder downloads (9.1); five reproduced it;
   - the Linux end-to-end path of 9.2;
   - the tunnel path of 10.1;
   - the parallel case of 11.1;
