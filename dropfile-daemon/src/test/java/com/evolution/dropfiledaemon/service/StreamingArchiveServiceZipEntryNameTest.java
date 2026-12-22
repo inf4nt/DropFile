@@ -24,6 +24,10 @@ import static org.mockito.Mockito.when;
  * AUDIT.md 9.2: on Linux/macOS a backslash is an ordinary filename character. A file whose name
  * contains backslashes forming a ".." sequence must not turn into a zip entry that climbs out of the
  * archive (reproduced over the real quickshare pipeline with a two-user Docker harness, 2026-12-22).
+ *
+ * <p>Skips itself on Windows, where a backslash is a real separator, so this scenario cannot arise.
+ * Candidate to move into the e2e module (BACKLOG.md, item 1) so it runs unconditionally on Linux,
+ * instead of skipping on every Windows dev machine and in local {@code mvn clean verify}.
  */
 class StreamingArchiveServiceZipEntryNameTest {
 
