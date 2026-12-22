@@ -282,12 +282,7 @@ public class StreamingArchiveService {
             Path file = item.path();
             Path realFile = validateFileBeforeTransfer(file, realSourceDir);
 
-            String relativeSubPath = realSourceDir
-                    .relativize(realFile)
-                    .toString()
-                    .replace('\\', '/');
-
-            String zipEntryPath = rootDirName + relativeSubPath;
+            String zipEntryPath = buildZipEntryPath(rootDirName, realSourceDir.relativize(realFile), file);
 
             ZipParameters params = createZip4jInnerParams(
                     zipEntryPath,
@@ -302,6 +297,30 @@ public class StreamingArchiveService {
                 zos.closeEntry();
             }
         }
+    }
+
+    // Joins the relative path's own name elements, not a string replace of '\\': on Linux/macOS a backslash
+    // is an ordinary filename character, so a file named "notes\..\..\..\.bashrc" is one such element,
+    // and letting it through would put "../" into the zip entry name (CWE-22/CWE-73).
+    private String buildZipEntryPath(String rootDirName, Path relativePath, Path file) {
+        StringBuilder zipEntryPath = new StringBuilder(rootDirName);
+        int partCount = relativePath.getNameCount();
+        for (int i = 0; i < partCount; i++) {
+            String element = relativePath.getName(i).toString();
+            if (element.isEmpty()
+                    || element.equals(".")
+                    || element.equals("..")
+                    || element.indexOf('/') >= 0
+                    || element.indexOf('\\') >= 0
+                    || element.chars().anyMatch(Character::isISOControl)) {
+                throw new SecurityException("File name produces an unsafe zip entry name: " + file);
+            }
+            zipEntryPath.append(element);
+            if (i < partCount - 1) {
+                zipEntryPath.append('/');
+            }
+        }
+        return zipEntryPath.toString();
     }
 
     private record PathWithAttributes(Path path, BasicFileAttributes attributes) {

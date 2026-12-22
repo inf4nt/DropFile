@@ -20,7 +20,7 @@ Out of scope on purpose, in both passes: backward compatibility, data migrations
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 9.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 8.
 
 **High**
 
@@ -32,6 +32,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 9.
 - [x] 3.1 `conf/` and store files get default permissions, and a per-file `chmod` is lost on the next write
 - [x] 4.1 `download kill` and `kill-all` delete completed downloads, and through a stale entry a foreign file
 - [ ] 9.1 A quickshare folder download holds the only carrier thread for minutes and keeps per-file state on the heap
+- [x] 9.2 Zip entry names keep `..` segments from file names that contain backslashes (Linux, macOS)
 - [ ] 14.1 Tomcat 11.0.22 lacks fixes in the async-dispatch path that every peer request takes
 
 **Low**
@@ -51,7 +52,6 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 9.
 - [x] 5.3 Secrets are passed as command-line arguments
 - [x] 6.1 A UDP datagram flood can starve HTTP handling
 - [x] 6.2 The replay-protection map grows between purges
-- [ ] 9.2 Zip entry names keep `..` segments from file names that contain backslashes (Linux, macOS)
 - [ ] 10.1 Parser error messages carry peer-controlled control characters to the terminal and the log
 - [ ] 10.2 Addendum to 5.1: the CLI reads daemon responses without a size limit
 - [ ] 11.1 The client holds each tunnel response in memory three times
@@ -323,7 +323,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
     - `-Djdk.virtualThreadScheduler.parallelism=2` (or more) next to `-XX:ActiveProcessorCount=1`.
   - Limit concurrent folder archives with their own semaphore, set below the 20 quickshare permits.
 
-#### 9.2 [low] Zip entry names keep `..` segments from file names that contain backslashes (Linux, macOS)
+#### 9.2 [medium] Zip entry names keep `..` segments from file names that contain backslashes (Linux, macOS)
 
 - **Where:** `StreamingArchiveService.java:285-290` builds each entry name as `rootDirName + realSourceDir.relativize(realFile).toString().replace('\\', '/')`. Every folder archive (secure, insecure and compressed) passes it to `putNextEntry` at `:298`.
 - **Problem:** the replacement is meant for Windows separators, but on Linux and macOS a backslash is an ordinary character in a file name. A file named `notes\..\..\..\.bashrc` becomes the entry `shared/notes/../../../.bashrc`, and zip4j writes the name as given.
@@ -337,10 +337,13 @@ Missing negative tests have their own checklist under [Missing negative tests](#
   - a recipient whose extractor does not check names.
 - **Attacker gains:** a file written outside the extraction folder on the recipient's machine. This is zip slip in the recipient's tool, with an archive that DropFile produced.
 - **CWE:** CWE-22 (path traversal), through CWE-73 (external control of a file name).
-- **Status:** partly reproduced.
-  - A harness against the bundled zip4j 2.11.5 wrote an entry named `shared/notes/../../../.bashrc` verbatim. Resolved against a target folder, the name leaves that folder.
-  - The step from a Linux file name to the entry name is confirmed by code; it was not run on Linux.
-- **Fix direction:** build the entry name from the relative path's name elements (`for (Path part : relative)`). Refuse or replace any element that is `.` or `..`, or that contains `/`, `\` or control characters, for example with `sanitizeFilename`.
+- **Status:** fixed. Reproduced first (`finding-breaker` and `finding-confirmer`, independently, 2026-12-22, base `1241340b`):
+  - Two-user Docker harness: user `v` runs the daemon and shares `/srv/shared/notes_dir` (a group-writable directory); user `m`, a member of the same group, plants a file literally named `notes\..\..\..\.bashrc` (real backslash bytes, not path separators) before the link is fetched.
+  - `v` creates a real directory quickshare over the real CLI/API (`dropf quickshare add`, insecure mode; the default `dropfile.daemon.quickshare.insecure.compress.enabled=true` routes it through `getCompressedInsecureDirectory` -> `insecureCompressedZipDirectory`, which shares `writeDirectoryToZip4j` with the secure and plain-insecure directory modes, so all three are affected the same way).
+  - A real `GET /s/qs/{id}` against the running daemon returned an archive whose listing (`unzip -l`, `zipinfo`) contained the entry `notes_dir/notes/../../../.bashrc` verbatim, confirmed in 3 independent confirmation runs.
+  - This proved DropFile's own archive-generation code emitted a traversal-carrying entry name end to end, over the real HTTP pipeline. It does not prove the second half of the original scenario (that a given recipient's extractor would actually write outside the target folder) -- that half is a property of the recipient's own tool and was never in DropFile's control.
+  - Fix check (same script, same base commit, only the fix applied on top): `GET /s/qs/{id}` now returns `404` with an empty body instead of the archive; `unzip -l`/`zipinfo` find no entry at all, so the script's own success criterion (a `../`-carrying entry) is no longer met.
+- **Fix (applied):** `StreamingArchiveService.buildZipEntryPath` joins the relative path's own name elements (`Path.getName(i)`) instead of replacing `\` in the whole path string, and rejects (`SecurityException`) any element that is empty, `.`, `..`, or contains `/`, `\` or a control character. All three directory-archive modes (secure, insecure, insecure-compressed) share this method. Covered by `StreamingArchiveServiceZipEntryNameTest` (skipped on platforms where a backslash is itself a path separator, i.e. Windows, since the attack does not exist there).
 
 ### Area 10: CLI and terminal output (second pass)
 
@@ -742,7 +745,7 @@ Current state:
 - [x] A form-encoded PUT, PATCH or DELETE body larger than the cap is cut off, with no `OutOfMemoryError` (8.1) — pinned at the root cause instead: `FormContentAndMultipartDisabledIntegrationTest` asserts neither filter is registered, so the vulnerable code path cannot run at all. A live oversized-PUT reproduction was not added as an automated test (it needs an actual multi-megabyte streamed body, which is slow and heap-sensitive to run in CI); `finding-breaker`/`break-finding` can still be used by hand to re-confirm the live behavior.
 - [x] A multipart body larger than the cap is refused (8.1) — same caveat: `FormContentAndMultipartDisabledIntegrationTest` pins down that no `MultipartResolver` is registered, rather than driving a live oversized multipart POST.
 - [ ] With one carrier, a folder archive of many files does not delay a concurrent request beyond a set bound (9.1).
-- [ ] On Linux, a file name with backslashes produces no entry name with `..` (9.2).
+- [x] On Linux, a file name with backslashes produces no entry name with `..` (9.2) — `StreamingArchiveServiceZipEntryNameTest` (skipped on Windows, where a backslash is a path separator, not an attackable filename character).
 - [ ] An error body with ESC, BEL, CR and LF is printed escaped by the CLI and logged escaped by the daemon (10.1).
 - [ ] A chunk response larger than the requested chunk plus the overhead is refused before decryption (11.1).
 
@@ -810,7 +813,6 @@ Recorded so that these parts are not re-audited from scratch.
 - **Not reproduced:**
   - an `OutOfMemoryError` in a platform thread through 8.1 (it was reproduced through 9.1, see there);
   - an `OutOfMemoryError` from exactly three concurrent folder downloads (9.1); five reproduced it;
-  - the Linux end-to-end path of 9.2;
   - the tunnel path of 10.1;
   - the parallel case of 11.1;
   - the Tomcat advisories of 14.1.
