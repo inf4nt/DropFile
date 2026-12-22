@@ -312,6 +312,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
     - **The daemon can stay unreachable afterwards.** In two of the three runs the Tomcat thread `http-nio-18181-Poller` died of the error, and three later requests got no response within 12 s each, while the process kept running. In the third run the daemon recovered. A script cannot make this part certain; see also 13.1.
     - The first `finding-breaker` run (commit `4a984f86`, 512 MB container) reported no `OutOfMemoryError` at up to 15 downloads. The runs above contradict it, and the cause of the difference is not known; do not rely on it. Its statement that the heap stayed well under `-Xmx` was never measured.
   - The stall was also measured against the real control plane (local daemon, same JVM limits, 20,000 files): `dropf daemon status`, which calls `GET /api/daemon/info`, took 47.5 s during a download of 47.7 s, and about 1.5 s afterwards.
+- **Decision (2026-12-22):** deferred by the maintainer; nothing is changed for now. The finding stays open. Later it is either recorded as an accepted risk, or removed together with its cause (folder support in quickshare).
 - **Fix direction:**
   - Resolve the three daemon roots once, and compare paths that are already resolved. Check each file once, not twice.
   - Iterate the walk instead of collecting it.
