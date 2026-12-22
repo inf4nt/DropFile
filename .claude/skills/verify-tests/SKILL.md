@@ -49,3 +49,4 @@ Answers "are all cases really covered?" by trying to break the code. A passing t
 - Do not commit or push as part of this skill.
 - Do not argue a GAP away without evidence. If you believe a survivor is equivalent, say why in one sentence, with `path:line`, and tell the user.
 - PIT is an extra step, not a requirement: it is available only in modules with a `mutation` profile (today `dropfile-daemon`). A change in another module is reviewed with hand-made mutations only.
+- Every `mvn` command the reviewer runs goes through a Linux Docker container (see `.claude/agents/test-gap-reviewer.md`, "Running tests: always inside a Linux container"), not the host OS. A test that skips itself depending on the platform (a Windows-only or Linux/macOS-only `assumeTrue`) would otherwise silently skip on a Windows host, and its mutations would misleadingly show as NO_COVERAGE or an untested scenario gap instead of actually running.

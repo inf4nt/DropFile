@@ -22,16 +22,40 @@ If any of these is missing, stop and say so.
 - Never run `git commit`, `git push`, `git checkout`, `git reset`, `git stash` or any other command that changes the real repository.
 - Every mutation is restored from the real repository's file (`cp <real file> <sandbox file>`) before the next one starts. Never leave a mutation in place.
 
+## Running tests: always inside a Linux container
+
+Every `mvn` command below runs inside a Linux container, never directly on the host OS. Some tests are
+conditional on the platform (for example a Windows-only skip in `SymbolicLinkReplacementTest`, or a
+Linux/macOS-only skip such as `assumeTrue(File.separatorChar != '\\', ...)` in
+`StreamingArchiveServiceZipEntryNameTest`). Run on the host and such a test silently skips itself: its
+mutations then look like NO_COVERAGE or an untested scenario gap, which is wrong -- the test exists and
+would catch the mutation, it just never ran. Running in Linux is what makes that class of test actually
+execute.
+
+Mount the sandbox directly -- it is already the throwaway copy, so there is nothing to copy into the
+container -- and reuse one Maven cache volume across the whole session so repeated mutation runs stay fast:
+
+```
+docker run --rm -v "<sandbox>:/work" -v dropfile-m2:/root/.m2 -w /work maven:3.9.13-amazoncorretto-25-alpine <mvn command>
+```
+
+On Windows, prefix the line with `MSYS_NO_PATHCONV=1` so Git Bash does not rewrite the Windows path, and
+give `<sandbox>` as a native path (`D:\path\to\sandbox`), not a Git-Bash-style `/d/path/...` one -- that
+path form resolves to nothing inside the container and the mount silently fails.
+`<mvn command>` is any of the `mvn ...` commands in the steps below, unchanged; drop their own `-o` if the
+container has no matching entry in the `dropfile-m2` cache yet for a dependency.
+
 ## Procedure
 
 1. **Make the sandbox.** From the repository root, copy the tracked and the untracked, not ignored files, so uncommitted work is included:
    `git ls-files -z -co --exclude-standard | xargs -0 cp --parents -t "<sandbox>"`
-   Work only inside the sandbox from now on (use absolute paths, `mvn -f <sandbox>/pom.xml` or `cd`).
+   Work only inside the sandbox from now on (use absolute paths). Every build/test command from here on is
+   the `docker run ... maven:3.9.13-amazoncorretto-25-alpine <mvn command>` wrapper above, with `<sandbox>`
+   mounted at `/work` and `-f /work/pom.xml` (or `-w /work`) in place of a plain `mvn` invocation.
 2. **Baseline.** Run the tests of the changed classes in the sandbox and make sure they are green before you mutate anything:
-   `mvn -B -q -o -pl <module> -am test -Dtest=<TestClass[,...]> -Dsurefire.failIfNoSpecifiedTests=false`
-   Drop `-o` if a dependency is missing. Find the test classes of a changed class with Grep (by class name and by the names of its public methods). If the baseline is red, stop and report it.
+   `mvn -B -q -pl <module> -am test -Dtest=<TestClass[,...]> -Dsurefire.failIfNoSpecifiedTests=false` (wrapped in the Docker command above). If the baseline is red, stop and report it. Find the test classes of a changed class with Grep (by class name and by the names of its public methods).
 3. **PIT first, if the module has the `mutation` profile** (the daemon does): run it on the changed classes and read `target/pit-reports/mutations.xml`.
-   `mvn -B -P mutation -pl dropfile-daemon -am test-compile dependency:properties org.pitest:pitest-maven:1.31.0:mutationCoverage -DtargetClasses=<package>.<Class>* -DtargetTests=<package>.<TestClass>`
+   `mvn -B -P mutation -pl dropfile-daemon -am test-compile dependency:properties org.pitest:pitest-maven:1.31.0:mutationCoverage -DtargetClasses=<package>.<Class>* -DtargetTests=<package>.<TestClass>` (wrapped the same way; `target/pit-reports/` is readable on the host afterward since the sandbox is a bind mount, not a copy inside the container).
    Report every SURVIVED and NO_COVERAGE mutant on a changed line, and judge it (step 5). PIT mutates mechanically (negated conditions, return values, removed calls); it does not swap a value for another, so step 4 is still needed.
 4. **Semantic mutations by hand.** PIT cannot do these, and they are the main job. For every changed line and hunk, list what could silently be wrong, then apply the most important ones one at a time (at most 25 in total, changed lines first):
    - **a value from another source**: a captured time, id or variable replaced by `now()`, by another field or by a constant;
