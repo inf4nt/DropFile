@@ -255,6 +255,32 @@ class StreamingArchiveServiceContentTest {
         }
     }
 
+    /**
+     * Found by a third {@code /verify-tests} pass (2026-12-23): {@code createZip4jInnerParams}'s
+     * {@code size >= 0} boundary could be weakened to {@code size > 0} without any test noticing, because
+     * no existing test publishes a zero-byte file. That boundary decides whether {@code setEntrySize} is
+     * called at all for an empty file, which can change the entry's byte layout (data-descriptor vs. a
+     * pre-declared size).
+     */
+    @Test
+    void writeDirectoryToZip4j_ShouldPublishAZeroByteFile_WithTheCorrectEntrySize() throws Exception {
+        StreamingArchiveService underTest = buildService(0, 0);
+        Path shared = Files.createDirectory(tempDir.resolve("shared")).toRealPath();
+        Files.createFile(shared.resolve("empty.txt"));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        underTest.insecureZipDirectory(shared, out);
+
+        Path archive = Files.write(tempDir.resolve("archive.zip"), out.toByteArray());
+        try (ZipFile reader = new ZipFile(archive.toFile())) {
+            ZipEntry entry = reader.getEntry("shared/empty.txt");
+            assertEquals(0, entry.getSize());
+            try (InputStream is = reader.getInputStream(entry)) {
+                assertArrayEquals(new byte[0], is.readAllBytes());
+            }
+        }
+    }
+
     @Test
     void getPublishableFiles_ShouldRefuseTheRoot_WhenItLiesInsideASensitiveDirectory() throws Exception {
         StreamingArchiveService underTest = buildService(0, 0);
