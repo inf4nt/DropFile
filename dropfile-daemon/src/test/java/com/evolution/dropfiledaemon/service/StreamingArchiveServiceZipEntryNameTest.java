@@ -25,6 +25,13 @@ import static org.mockito.Mockito.when;
  * contains backslashes forming a ".." sequence must not turn into a zip entry that climbs out of the
  * archive (reproduced over the real quickshare pipeline with a two-user Docker harness, 2026-12-22).
  *
+ * <p>This exercises {@code buildZipEntryPath}'s backslash check ({@code indexOf('\\') >= 0}), not a
+ * literal {@code "."}/{@code ".."} check: the attack file name below is one single {@code Path} element
+ * on Linux/macOS (a backslash is not a separator there), and that whole string is never literally equal
+ * to {@code "."} or {@code ".."}. See {@code StreamingArchiveServiceDotDotPathTest} and BACKLOG.md item 12
+ * for why a literal {@code "."}/{@code ".."} check was removed from {@code buildZipEntryPath} instead of
+ * ever being tested here.
+ *
  * <p>Skips itself on Windows, where a backslash is a real separator, so this scenario cannot arise.
  * Candidate to move into the e2e module (BACKLOG.md, item 1) so it runs unconditionally on Linux,
  * instead of skipping on every Windows dev machine and in local {@code mvn clean verify}.

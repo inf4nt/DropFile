@@ -302,14 +302,20 @@ public class StreamingArchiveService {
     // Joins the relative path's own name elements, not a string replace of '\\': on Linux/macOS a backslash
     // is an ordinary filename character, so a file named "notes\..\..\..\.bashrc" is one such element,
     // and letting it through would put "../" into the zip entry name (CWE-22/CWE-73).
+    //
+    // No "." or ".." check here: relativePath is always realSourceDir.relativize(realFile), and the only
+    // caller (writeDirectoryToZip4j) only reaches this after validateFileBeforeTransfer has confirmed
+    // realFile is a strict descendant of realSourceDir. Path.relativize between a path and its strict
+    // descendant never emits a synthetic ".." (that only happens relativizing to a path that is NOT a
+    // descendant), and a real directory entry is never literally named "." or ".." (no filesystem's
+    // Files.walk returns those as entries), so neither string can ever reach element below. See
+    // BACKLOG.md item 12 and StreamingArchiveServiceDotDotPathTest, which pins both halves of this.
     private String buildZipEntryPath(String rootDirName, Path relativePath, Path file) {
         StringBuilder zipEntryPath = new StringBuilder(rootDirName);
         int partCount = relativePath.getNameCount();
         for (int i = 0; i < partCount; i++) {
             String element = relativePath.getName(i).toString();
             if (element.isEmpty()
-                    || element.equals(".")
-                    || element.equals("..")
                     || element.indexOf('/') >= 0
                     || element.indexOf('\\') >= 0
                     || element.chars().anyMatch(Character::isISOControl)) {

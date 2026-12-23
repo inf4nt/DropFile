@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 12.
+Open: 11.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -19,7 +19,7 @@ Open: 12.
 - [ ] 9. Run /verify-tests across the whole suite, not just changed files (tech)
 - [ ] 10. A test that pins the TOCTOU escape check in StreamingArchiveService (tech)
 - [ ] 11. Filesystem-dependent StreamingArchiveService tests from /verify-tests (tech)
-- [ ] 12. Dead `.`/`..` checks in StreamingArchiveService.buildZipEntryPath (tech)
+- [x] 12. Dead `.`/`..` checks in StreamingArchiveService.buildZipEntryPath (tech)
 
 ## Items
 
@@ -170,3 +170,5 @@ Once item 1's e2e module exists, the symlink case belongs there outright (same t
 **Not just untested — unreachable.** The only caller is `writeDirectoryToZip4j` (`:285`): `realFile` comes from `validateFileBeforeTransfer`, which already throws unless `realFile.startsWith(realSourceDir)` (`:220`); the root itself never reaches this point, since `getPublishableFiles` keeps only `isRegularFile()` entries and the root is a directory. So `realFile` is always a strict descendant of `realSourceDir`, and `Path.relativize` between a path and its strict descendant produces only the real, downward name elements the filesystem actually returned to `Files.walk` — never a synthetic `".."` (that only appears when relativizing to a path that is *not* a descendant) and never a literal `"."` (not a real directory entry any filesystem returns). Same shape as the `compressLevel == null` dead branch found earlier in this class's constructor.
 
 **Plan:** remove the two checks (`element.equals(".")`, `element.equals("..")`) from `buildZipEntryPath`, per `CLAUDE.md`'s "don't add validation for scenarios that can't happen" — or, if the maintainer decides this security-relevant method should keep them as defense-in-depth against a future change to the call site, keep them with a comment saying exactly why they are currently unreachable (so a later reader doesn't assume they are load-bearing). Either way, update `StreamingArchiveServiceZipEntryNameTest`'s class comment, which currently implies the test covers "a `..` sequence" generally, to be precise about which check it actually exercises.
+
+**Status: fixed.** Removed both checks; `buildZipEntryPath`'s comment now states the invariant (strict-descendant `relativize`, no real "." or ".." directory entry) that makes them unreachable. `StreamingArchiveServiceZipEntryNameTest`'s class comment now says precisely which check it exercises (the backslash check, not a literal `.`/`..` check). New `StreamingArchiveServiceDotDotPathTest` pins both halves of the invariant directly: a test that the OS refuses to create a file literally named `.` or `..` (so `Files.walk` can never surface one), and a test that `Path.relativize` between a path and its strict descendant never emits a `.` or `..` element -- plus a regression check that a name merely containing dots (`a..b`, `..b`) is still published normally now that the explicit checks are gone.
