@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 12.
+Open: 13.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -21,6 +21,7 @@ Open: 12.
 - [ ] 11. Filesystem-dependent StreamingArchiveService tests from /verify-tests (tech)
 - [x] 12. Dead `.`/`..` checks in StreamingArchiveService.buildZipEntryPath (tech)
 - [ ] 13. `insecureFile` doesn't pin that it flushes the caller's stream (tech)
+- [ ] 14. Move every filesystem-touching test into the e2e Docker module (tech)
 
 ## Items
 
@@ -181,3 +182,16 @@ A fourth `/verify-tests` pass (2026-12-23, base `48cb0027`) independently confir
 A fourth `/verify-tests` pass on `StreamingArchiveService.java` (2026-12-23, base `48cb0027`) found that removing `outputStream.flush()` in `insecureFile` (the method returns right after; the stream is deliberately left open, not closed) survives every existing test, because every test sink is a `ByteArrayOutputStream`, whose `flush()` is a no-op. In production the wrapped stream can be a real buffering/network stream that `insecureFile` never closes by design, so if nothing downstream flushes it, bytes can sit unflushed indefinitely.
 
 **Fix:** add a tracking `OutputStream` subclass that records whether `flush()` was called (same pattern as `NonClosingTrackingOutputStream` in `StreamingArchiveServiceResilienceTest`), and assert it was called after a successful `insecureFile` call. The maintainer chose to track this rather than write it immediately (2026-12-23).
+
+### 14. Move every filesystem-touching test into the e2e Docker module (tech)
+
+The maintainer asked (2026-12-23) that every test using the real filesystem move into the e2e module (item 1) rather than run against the host machine, so leftover files or directories stay inside the disposable container instead of accumulating on the main machine. 18 test classes use `@TempDir` today (`grep -rl "@TempDir" --include="*.java"`), across `dropfile-daemon` and `dropfile-common`/`dropfile-store`; this item covers all of them, not only the symlink/backslash-sensitive ones items 1 and 11 already call out.
+
+**Why this is bigger than items 1 and 11.** JUnit's `@TempDir` is supposed to clean up after itself, but on Windows a file a test (or the production code under test) left open -- an unclosed `FileChannel`, a zip4j stream, a memory-mapped region -- blocks deletion of the directory that held it, and JUnit only logs a warning rather than failing the test; the directory is orphaned under the OS temp folder. `StreamingArchiveServiceResilienceTest` and `StreamingArchiveServiceContentTest` in particular open many short-lived zip4j streams and intentionally-failing `OutputStream`s, which is exactly the shape of test most likely to leave a handle open on a thrown exception.
+
+**Relation to existing items:**
+- Item 1 (e2e module) only has concrete scenarios today for the symlink swaps (3.2/3.4) and the item-11 backlog cases needing Developer Mode. This item asks for the module's scope to grow to *every* `@TempDir` test, once the module exists.
+- Item 4 (run the suite on Linux from a Windows machine, via a one-off `docker run`) runs the existing tests unmodified inside a container *occasionally*, by hand; it does not change where the tests live, so a host run between those occasional container runs still risks leaving litter. This item is about relocating the tests permanently, not just giving a way to run them elsewhere sometimes.
+- Items 11 and 13 (and any future test found by `/verify-tests` that needs real files) should be written directly in whatever this item lands as, once it exists, rather than in `dropfile-daemon/src/test` with an `assumeTrue` guard.
+
+**Open questions for whoever picks this up:** whether the e2e module takes over `dropfile-common`/`dropfile-store`'s filesystem tests too (both are separate Maven modules from `dropfile-daemon`, so the module boundary needs to span all three, or each gets its own `e2e` profile); whether `@TempDir`-only tests (no symlink, no two-user setup) actually need Testcontainers/Docker at all versus simply pointing `@TempDir` at a container-local path when the whole `mvn -Pe2e verify` run is already inside `docker/build.run.sh`'s container (the Docker-wrapped `mvn` command from item 4 would already achieve "nothing touches the host filesystem" without moving a single test, which may be enough and far cheaper than migrating 18 classes); and how CI's `e2e` job (item 1's plan) is affected by a much larger module.
