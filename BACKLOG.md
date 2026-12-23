@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 11.
+Open: 12.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -20,6 +20,7 @@ Open: 11.
 - [ ] 10. A test that pins the TOCTOU escape check in StreamingArchiveService (tech)
 - [ ] 11. Filesystem-dependent StreamingArchiveService tests from /verify-tests (tech)
 - [x] 12. Dead `.`/`..` checks in StreamingArchiveService.buildZipEntryPath (tech)
+- [ ] 13. `insecureFile` doesn't pin that it flushes the caller's stream (tech)
 
 ## Items
 
@@ -172,3 +173,11 @@ Once item 1's e2e module exists, the symlink case belongs there outright (same t
 **Plan:** remove the two checks (`element.equals(".")`, `element.equals("..")`) from `buildZipEntryPath`, per `CLAUDE.md`'s "don't add validation for scenarios that can't happen" — or, if the maintainer decides this security-relevant method should keep them as defense-in-depth against a future change to the call site, keep them with a comment saying exactly why they are currently unreachable (so a later reader doesn't assume they are load-bearing). Either way, update `StreamingArchiveServiceZipEntryNameTest`'s class comment, which currently implies the test covers "a `..` sequence" generally, to be precise about which check it actually exercises.
 
 **Status: fixed.** Removed both checks; `buildZipEntryPath`'s comment now states the invariant (strict-descendant `relativize`, no real "." or ".." directory entry) that makes them unreachable. `StreamingArchiveServiceZipEntryNameTest`'s class comment now says precisely which check it exercises (the backslash check, not a literal `.`/`..` check). New `StreamingArchiveServiceDotDotPathTest` pins both halves of the invariant directly: a test that the OS refuses to create a file literally named `.` or `..` (so `Files.walk` can never surface one), and a test that `Path.relativize` between a path and its strict descendant never emits a `.` or `..` element -- plus a regression check that a name merely containing dots (`a..b`, `..b`) is still published normally now that the explicit checks are gone.
+
+A fourth `/verify-tests` pass (2026-12-23, base `48cb0027`) independently confirmed the removal is safe: `buildZipEntryPath` has exactly one caller in the whole repo, the invariant is provable from the JDK's own API contracts (not just empirically observed), there is no TOCTOU window (`writeDirectoryToZip4j` relativizes the *same* already-resolved `Path` object `validateFileBeforeTransfer` just returned, no second `toRealPath()` in between), and `StreamingArchiveServiceDotDotPathTest` is genuine coverage, not a test that merely documents dead code. One process-level risk remains, noted in a comment rather than a test (you cannot unit-test a caller that doesn't exist yet): a future second caller of `buildZipEntryPath` that skips `validateFileBeforeTransfer` first would silently reopen the exposure.
+
+### 13. `insecureFile` doesn't pin that it flushes the caller's stream (tech)
+
+A fourth `/verify-tests` pass on `StreamingArchiveService.java` (2026-12-23, base `48cb0027`) found that removing `outputStream.flush()` in `insecureFile` (the method returns right after; the stream is deliberately left open, not closed) survives every existing test, because every test sink is a `ByteArrayOutputStream`, whose `flush()` is a no-op. In production the wrapped stream can be a real buffering/network stream that `insecureFile` never closes by design, so if nothing downstream flushes it, bytes can sit unflushed indefinitely.
+
+**Fix:** add a tracking `OutputStream` subclass that records whether `flush()` was called (same pattern as `NonClosingTrackingOutputStream` in `StreamingArchiveServiceResilienceTest`), and assert it was called after a successful `insecureFile` call. The maintainer chose to track this rather than write it immediately (2026-12-23).
