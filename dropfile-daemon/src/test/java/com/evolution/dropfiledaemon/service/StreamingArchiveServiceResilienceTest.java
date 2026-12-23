@@ -134,6 +134,26 @@ class StreamingArchiveServiceResilienceTest {
         assertTrue(tracking.toByteArray().length > 0);
     }
 
+    /**
+     * BACKLOG.md item 13: a fourth {@code /verify-tests} pass found that removing
+     * {@code outputStream.flush()} in {@code insecureFile} survives every existing test, because every
+     * test sink was a {@code ByteArrayOutputStream}, whose {@code flush()} is a no-op. The call is kept
+     * (not dead code, unlike the removed `.`/`..` checks in item 12): {@code insecureFile} treats
+     * {@code fileHelper.transferTo} as a black box and must not rely on it happening to flush the stream
+     * internally as a side effect of closing its own transfer channel -- that is an implementation detail
+     * of a sibling method, not a contract, and could change silently. This test pins the observable
+     * guarantee at {@code insecureFile}'s own boundary, independent of how {@code transferTo} is implemented.
+     */
+    @Test
+    void insecureFile_ShouldFlushTheCallersStream_OnSuccess() throws IOException {
+        Path source = Files.writeString(tempDir.resolve("a-file.txt"), "content");
+        FlushTrackingOutputStream tracking = new FlushTrackingOutputStream();
+
+        underTest.insecureFile(source, tracking);
+
+        assertTrue(tracking.flushed, "insecureFile must flush the caller's stream before returning");
+    }
+
     @Test
     void insecureFile_ShouldThrowAndWriteNothing_WhenGivenADirectoryInsteadOfAFile() throws IOException {
         Path directory = Files.createDirectory(tempDir.resolve("a-directory"));
@@ -201,6 +221,17 @@ class StreamingArchiveServiceResilienceTest {
         public void close() throws IOException {
             closed = true;
             super.close();
+        }
+    }
+
+    private static final class FlushTrackingOutputStream extends ByteArrayOutputStream {
+
+        private boolean flushed = false;
+
+        @Override
+        public void flush() throws IOException {
+            flushed = true;
+            super.flush();
         }
     }
 }

@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 13.
+Open: 12.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -20,7 +20,7 @@ Open: 13.
 - [ ] 10. A test that pins the TOCTOU escape check in StreamingArchiveService (tech)
 - [ ] 11. Filesystem-dependent StreamingArchiveService tests from /verify-tests (tech)
 - [x] 12. Dead `.`/`..` checks in StreamingArchiveService.buildZipEntryPath (tech)
-- [ ] 13. `insecureFile` doesn't pin that it flushes the caller's stream (tech)
+- [x] 13. `insecureFile` doesn't pin that it flushes the caller's stream (tech)
 - [ ] 14. Move every filesystem-touching test into the e2e Docker module (tech)
 
 ## Items
@@ -181,7 +181,7 @@ A fourth `/verify-tests` pass (2026-12-23, base `48cb0027`) independently confir
 
 A fourth `/verify-tests` pass on `StreamingArchiveService.java` (2026-12-23, base `48cb0027`) found that removing `outputStream.flush()` in `insecureFile` (the method returns right after; the stream is deliberately left open, not closed) survives every existing test, because every test sink is a `ByteArrayOutputStream`, whose `flush()` is a no-op. In production the wrapped stream can be a real buffering/network stream that `insecureFile` never closes by design, so if nothing downstream flushes it, bytes can sit unflushed indefinitely.
 
-**Fix:** add a tracking `OutputStream` subclass that records whether `flush()` was called (same pattern as `NonClosingTrackingOutputStream` in `StreamingArchiveServiceResilienceTest`), and assert it was called after a successful `insecureFile` call. The maintainer chose to track this rather than write it immediately (2026-12-23).
+**Status: not a bug, kept, now pinned.** Investigating further showed the mutation only survives because `fileHelper.transferTo`'s own internal stream-wrapping closes its transfer channel before returning, which flushes the destination as a side effect (confirmed by hand: a flush-counting stream saw 2 calls even with `insecureFile`'s own `outputStream.flush()` removed). That made removing the explicit call look equivalent, the same shape as item 12 -- but the maintainer pointed out the difference (2026-12-23): item 12 removed validation for a scenario the JDK's own contracts make impossible, which is what `CLAUDE.md` asks for; this call is not validation, it is `insecureFile` doing its own job at its own boundary. Relying on `transferTo` to flush the stream as an incidental side effect of how it currently closes its channel is a hidden coupling to a sibling method's implementation detail, not a documented contract -- if `transferTo` ever stopped closing its channel eagerly (streaming in chunks, for example), the flush would silently disappear with no test built on `ByteArrayOutputStream` ever noticing. The call stays. Added a tracking `OutputStream` subclass (`FlushTrackingOutputStream`, same pattern as `NonClosingTrackingOutputStream`) and a test asserting `insecureFile` flushes the caller's stream, independent of `transferTo`'s own internals.
 
 ### 14. Move every filesystem-touching test into the e2e Docker module (tech)
 
