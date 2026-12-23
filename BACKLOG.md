@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 12.
+Open: 13.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -22,6 +22,7 @@ Open: 12.
 - [x] 12. Dead `.`/`..` checks in StreamingArchiveService.buildZipEntryPath (tech)
 - [x] 13. `insecureFile` doesn't pin that it flushes the caller's stream (tech)
 - [ ] 14. Move every filesystem-touching test into the e2e Docker module (tech)
+- [ ] 15. A quickshare folder download can make the daemon unresponsive (tech, audit 9.1)
 
 ## Items
 
@@ -195,3 +196,11 @@ The maintainer asked (2026-12-23) that every test using the real filesystem move
 - Items 11 and 13 (and any future test found by `/verify-tests` that needs real files) should be written directly in whatever this item lands as, once it exists, rather than in `dropfile-daemon/src/test` with an `assumeTrue` guard.
 
 **Open questions for whoever picks this up:** whether the e2e module takes over `dropfile-common`/`dropfile-store`'s filesystem tests too (both are separate Maven modules from `dropfile-daemon`, so the module boundary needs to span all three, or each gets its own `e2e` profile); whether `@TempDir`-only tests (no symlink, no two-user setup) actually need Testcontainers/Docker at all versus simply pointing `@TempDir` at a container-local path when the whole `mvn -Pe2e verify` run is already inside `docker/build.run.sh`'s container (the Docker-wrapped `mvn` command from item 4 would already achieve "nothing touches the host filesystem" without moving a single test, which may be enough and far cheaper than migrating 18 classes); and how CI's `e2e` job (item 1's plan) is affected by a much larger module.
+
+### 15. A quickshare folder download can make the daemon unresponsive (tech, audit 9.1)
+
+`AUDIT.md` 9.1: a folder archive download (`StreamingArchiveService.getPublishableFiles`/`validateFileBeforeTransfer`/the archive loop) collects the whole file list up front, resolves each daemon root's real path repeatedly per file, and runs its CPU-bound loop on a virtual thread that rarely parks -- with the launchers' `-XX:ActiveProcessorCount=1`, that starves every other virtual thread (every peer request, every CLI `/api` call) for the whole download. Reproduced: a single download of 100,000 files blocked other requests for minutes; five concurrent downloads caused a real `OutOfMemoryError`, and in 2 of 3 runs the daemon stayed unreachable afterward even though the process kept running (see 13.1).
+
+`AUDIT.md`'s own "Fix direction" lists several independent angles: resolve the three daemon roots once instead of per file; check each file once, not twice; iterate the walk instead of collecting it; cap the number of entries in a folder archive (at `quickshare add` and again at download); keep the CPU-bound loop off the shared carrier (a small platform-thread pool, a periodic `Thread.yield()`, or raising `-Djdk.virtualThreadScheduler.parallelism`); and a dedicated semaphore for concurrent folder archives, set below the 20 quickshare permits.
+
+**Status: deferred (2026-12-23).** The maintainer added this placeholder to track the finding in the backlog while still deciding which of the fix directions (or combination) to take; AUDIT.md's own "Decision (2026-12-22)" already records it as deferred there too. Update this item once an approach is chosen.
