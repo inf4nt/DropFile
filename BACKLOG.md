@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 11.
+Open: 12.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -19,6 +19,7 @@ Open: 11.
 - [ ] 9. Run /verify-tests across the whole suite, not just changed files (tech)
 - [ ] 10. A test that pins the TOCTOU escape check in StreamingArchiveService (tech)
 - [ ] 11. Filesystem-dependent StreamingArchiveService tests from /verify-tests (tech)
+- [ ] 12. Dead `.`/`..` checks in StreamingArchiveService.buildZipEntryPath (tech)
 
 ## Items
 
@@ -161,3 +162,11 @@ Audit 8.1 was exactly this kind of bug: a declared limit (the 128 KiB body cap) 
 - **A file over 4 GiB is read back correctly (byte-for-byte, through `java.util.zip.ZipFile`, not `java.util.zip.ZipInputStream`).** Confirmed by hand (2026-12-22, a 5 GiB sparse file, `ZipFile`) that this is not a bug: zip4j 2.11.5 switches to Zip64 correctly, and the archive reads back with the right size and bytes. The test itself still needs a filesystem that supports sparse files (to avoid actually writing several GiB) — NTFS and ext4 both do, but the test should check rather than assume, and skip if it cannot allocate a sparse file cheaply.
 
 Once item 1's e2e module exists, the symlink case belongs there outright (same two-Linux-user image, same `NOFOLLOW_LINKS`/archive-generation gap this surfaces). The other three could stay as ordinary `src/test` classes with their own OS/filesystem-capability check, the same pattern `StreamingArchiveServiceZipEntryNameTest` already uses — this item exists only because the maintainer wants them written deliberately, as a group, rather than slipped in with an `assumeTrue` one at a time.
+
+### 12. Dead `.`/`..` checks in StreamingArchiveService.buildZipEntryPath (tech)
+
+`buildZipEntryPath` (`StreamingArchiveService.java:305-324`, the audit 9.2 fix) rejects a relative-path element that is empty, `.`, `..`, contains `/` or `\`, or has a control character. The maintainer asked (2026-12-23) why `StreamingArchiveServiceZipEntryNameTest` doesn't notice when the `.`/`..` checks are removed (reproduced by hand on WSL, then confirmed in the Linux Docker container): the test's attack file is named `notes\..\..\..\.bashrc`, which on Linux/macOS is one path element (a backslash is not a separator there), never literally equal to `"."` or `".."` — the test is really exercising the backslash check (`indexOf('\\') >= 0`), not these two.
+
+**Not just untested — unreachable.** The only caller is `writeDirectoryToZip4j` (`:285`): `realFile` comes from `validateFileBeforeTransfer`, which already throws unless `realFile.startsWith(realSourceDir)` (`:220`); the root itself never reaches this point, since `getPublishableFiles` keeps only `isRegularFile()` entries and the root is a directory. So `realFile` is always a strict descendant of `realSourceDir`, and `Path.relativize` between a path and its strict descendant produces only the real, downward name elements the filesystem actually returned to `Files.walk` — never a synthetic `".."` (that only appears when relativizing to a path that is *not* a descendant) and never a literal `"."` (not a real directory entry any filesystem returns). Same shape as the `compressLevel == null` dead branch found earlier in this class's constructor.
+
+**Plan:** remove the two checks (`element.equals(".")`, `element.equals("..")`) from `buildZipEntryPath`, per `CLAUDE.md`'s "don't add validation for scenarios that can't happen" — or, if the maintainer decides this security-relevant method should keep them as defense-in-depth against a future change to the call site, keep them with a comment saying exactly why they are currently unreachable (so a later reader doesn't assume they are load-bearing). Either way, update `StreamingArchiveServiceZipEntryNameTest`'s class comment, which currently implies the test covers "a `..` sequence" generally, to be precise about which check it actually exercises.
