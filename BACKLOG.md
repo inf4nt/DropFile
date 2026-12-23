@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 8.
+Open: 11.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -16,6 +16,9 @@ Open: 8.
 - [ ] 6. The CLI has to verify that it talks to its own daemon (bug, audit 5.1)
 - [ ] 7. Automated tests that every declared resource limit actually holds, on every endpoint (tech)
 - [ ] 8. Move to Spring Boot 4.2.x or higher (tech, audit 14.1/14.2)
+- [ ] 9. Run /verify-tests across the whole suite, not just changed files (tech)
+- [ ] 10. A test that pins the TOCTOU escape check in StreamingArchiveService (tech)
+- [ ] 11. Filesystem-dependent StreamingArchiveService tests from /verify-tests (tech)
 
 ## Items
 
@@ -124,3 +127,37 @@ Audit 8.1 was exactly this kind of bug: a declared limit (the 128 KiB body cap) 
 3. `mvn clean verify`.
 4. Update `AUDIT.md` 14.1 and 14.2 to the new versions and re-run `/verify-audit`.
 5. Check `development/README.md` and anything else that names the Spring Boot version.
+
+### 9. Run /verify-tests across the whole suite, not just changed files (tech)
+
+`/verify-tests` (`.claude/skills/verify-tests/`) scopes itself to the files given, or to `git diff` against a base commit — it has no "check everything" mode. Found while discussing how to run mutation testing on `StreamingArchiveService.java` outside the context of a single finding's fix (audit 9.2): the maintainer asked what running it against the whole test suite would take.
+
+**Why not just pass every class as arguments or a root-commit `--base` today:** each class gets its own sandbox copy, its own PIT run and up to 25 hand-made mutations through `test-gap-reviewer` (`.claude/agents/test-gap-reviewer.md`), each rebuilt and tested inside the Linux Docker container (see item 4's image). The agent's own time box is 10 minutes per class; with about 25 test classes in the repository today, a blind full run would take hours and mostly hit that time box before finishing the hand-made-mutation step on most classes.
+
+**Proposal, once this is worth doing as a standing pass rather than per-change:**
+
+- Start with the classes `CLAUDE.md` already names as most in need ("Testing notes": the handshake, `DefaultTunnelDispatcher` and `ReplyAttackGuard`), run a few reviewers in parallel (one per class/module, as the skill already supports for several unrelated classes), not one pass over everything.
+- Reuse one Maven/Docker cache volume across the whole run (`dropfile-m2`, see item 4) so repeated sandbox builds do not each pay the dependency-download cost.
+- Decide whether a full-suite run becomes a recurring, scheduled pass (and if so, at what interval — mutation testing drifts slowly, not per commit) or stays a manual, occasional audit step invoked class-by-class.
+- Consider whether PIT's own module-wide mutation coverage report (the `mutation` Maven profile, already usable across all of `dropfile-daemon` in one run per `CLAUDE.md`'s "Build & test") covers the mechanical-mutation half cheaply enough to run on a schedule, leaving only the hand-made semantic mutations (the expensive, agent-driven half) to be budgeted class-by-class.
+
+### 10. A test that pins the TOCTOU escape check in StreamingArchiveService (tech)
+
+`/verify-tests` on `StreamingArchiveService.java` (2026-12-22) found that removing the check at `validateFileBeforeTransfer` (`!realFile.startsWith(realSourceDir)`, the comment calls it "possible TOCTOU attack") does not fail any test. That check exists specifically for a file that was a regular file when `getPublishableFiles` listed it, but became a symlink pointing outside `realSourceDir` by the time `writeDirectoryToZip4j`'s loop reaches it and resolves it again with `toRealPath()`.
+
+**Why this is not a plain unit test.** The window the attack needs is between two calls deep inside one synchronous loop iteration, inside the daemon's own request-handling thread — there is no hook to pause it from outside, and no second thread inside a unit test can reliably land a filesystem swap inside a window that narrow. A test that just swaps the file once before calling the method does not reproduce a race, it only proves the check works when the file is already a symlink at call time (which a different, already-covered case shows anyway, via `validateFileBeforeTransfer`'s normal path). An unsynchronized two-thread test would be flaky by construction: sometimes the main thread passes the check before the swap lands, and the test would pass without the check having done anything.
+
+**Why item 1's e2e module is where this belongs, not a new mechanism here.** The same category of problem (a file swapped for a symlink mid-operation, from a second OS user, timed against the daemon's real request handling) is exactly what audit findings 3.2 and 3.4 already reproduced by hand, and what item 1 plans to turn into permanent e2e tests with two real Linux users and real timing. This is the same shape of test, aimed at `StreamingArchiveService`'s archive-generation path instead of the tunnel/quickshare path 3.2/3.4 already cover — add it as a further e2e scenario there once that module exists, not as an isolated unit test.
+
+**Open question for whoever builds it:** how to make the swap reliably land inside the window instead of racing blindly — for example, a large enough directory that the loop's per-file work (encryption, compression) gives a human-timed script enough wall-clock time to react, or a deliberately slow `OutputStream`/`fileHelper.transferTo` substitute that the real daemon never uses but an e2e-only test harness could inject to widen the window. Decide this when item 1's harness exists; it already solves the same problem for 3.2/3.4.
+
+### 11. Filesystem-dependent StreamingArchiveService tests from /verify-tests (tech)
+
+`/verify-tests` on `StreamingArchiveService.java` (2026-12-22) proposed several tests that need a filename or filesystem feature that does not exist on every OS the project supports. The maintainer chose to track these here instead of writing them with an `assumeTrue` skip, so the Windows dev machine is not left silently skipping them (the same choice as item 1 for the symlink tests already in `SymbolicLinkReplacementTest`).
+
+- **A filename that starts with a backslash is refused.** PIT found that `buildZipEntryPath`'s backslash check (`element.indexOf('\\') >= 0`, line 314) could be weakened to `> 0` without any test noticing — that variant misses a backslash at index 0 specifically. The existing `StreamingArchiveServiceZipEntryNameTest` plants `notes\..\..\..\.bashrc`, where the backslash is not the first character, so it does not kill this mutant. Linux/macOS only, for the same reason the existing test already states (`assumeTrue(File.separatorChar != '\\', ...)`): on Windows the string is parsed as several real path segments, not one filename.
+- **A filename with a newline (or another ISO control character) is refused.** Same shape of gap, this time on the control-character check (line 315). Windows forbids most control characters in a filename outright, so the file cannot even be created there to test with; Linux and macOS allow it.
+- **A symlink inside the shared directory is left out of the archive, whichever its target.** Needs a real symlink, which needs Developer Mode or an administrator on Windows, exactly as `SymbolicLinkReplacementTest` already documents. The archive-generation path (`getPublishableFiles`'s `NOFOLLOW_LINKS` read, found as mutant M20) has never had its own test for this; 3.2/3.4 cover the tunnel and quickshare download paths, not archive generation.
+- **A file over 4 GiB is read back correctly (byte-for-byte, through `java.util.zip.ZipFile`, not `java.util.zip.ZipInputStream`).** Confirmed by hand (2026-12-22, a 5 GiB sparse file, `ZipFile`) that this is not a bug: zip4j 2.11.5 switches to Zip64 correctly, and the archive reads back with the right size and bytes. The test itself still needs a filesystem that supports sparse files (to avoid actually writing several GiB) — NTFS and ext4 both do, but the test should check rather than assume, and skip if it cannot allocate a sparse file cheaply.
+
+Once item 1's e2e module exists, the symlink case belongs there outright (same two-Linux-user image, same `NOFOLLOW_LINKS`/archive-generation gap this surfaces). The other three could stay as ordinary `src/test` classes with their own OS/filesystem-capability check, the same pattern `StreamingArchiveServiceZipEntryNameTest` already uses — this item exists only because the maintainer wants them written deliberately, as a group, rather than slipped in with an `assumeTrue` one at a time.
