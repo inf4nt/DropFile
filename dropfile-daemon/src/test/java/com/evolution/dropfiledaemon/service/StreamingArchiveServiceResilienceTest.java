@@ -34,6 +34,14 @@ import static org.mockito.Mockito.when;
  * tests force a failure mid-transfer and check that what was written so far does not parse as a complete
  * archive. They also pin that the caller's own stream is never closed by the library, and that a wrong
  * path type (file where a directory is expected, or the reverse) throws before writing anything.
+ *
+ * <p>A second {@code /verify-tests} pass (2026-12-23) proposed a further test with a destination that
+ * fails exactly once and then recovers, to distinguish "no try-with-resources" from a try/finally that
+ * attempts cleanup on error. That test was tried and found to fail against the real, unmodified code too:
+ * a one-time failure is swallowed somewhere below this class (JDK/zip4j), so {@code secureZipFile} and
+ * {@code secureZipDirectory} return normally with no indication anything went wrong. This is a real
+ * production gap, not a test artifact -- tracked as {@code AUDIT.md} 9.3, not pinned here with a test
+ * that would simply document a known-broken guarantee while it stays unfixed.
  */
 class StreamingArchiveServiceResilienceTest {
 

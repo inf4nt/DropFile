@@ -20,7 +20,7 @@ Out of scope on purpose, in both passes: backward compatibility, data migrations
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 8.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 3, low 8.
 
 **High**
 
@@ -33,6 +33,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 8.
 - [x] 4.1 `download kill` and `kill-all` delete completed downloads, and through a stale entry a foreign file
 - [ ] 9.1 A quickshare folder download holds the only carrier thread for minutes and keeps per-file state on the heap
 - [x] 9.2 Zip entry names keep `..` segments from file names that contain backslashes (Linux, macOS)
+- [ ] 9.3 A transient write failure during archive generation can be swallowed, producing a silently incomplete archive
 - [ ] 14.1 Tomcat 11.0.22 lacks fixes in the async-dispatch path that every peer request takes
 
 **Low**
@@ -344,6 +345,21 @@ Missing negative tests have their own checklist under [Missing negative tests](#
   - This proved DropFile's own archive-generation code emitted a traversal-carrying entry name end to end, over the real HTTP pipeline. It does not prove the second half of the original scenario (that a given recipient's extractor would actually write outside the target folder) -- that half is a property of the recipient's own tool and was never in DropFile's control.
   - Fix check (same script, same base commit, only the fix applied on top): `GET /s/qs/{id}` now returns `404` with an empty body instead of the archive; `unzip -l`/`zipinfo` find no entry at all, so the script's own success criterion (a `../`-carrying entry) is no longer met.
 - **Fix (applied):** `StreamingArchiveService.buildZipEntryPath` joins the relative path's own name elements (`Path.getName(i)`) instead of replacing `\` in the whole path string, and rejects (`SecurityException`) any element that is empty, `.`, `..`, or contains `/`, `\` or a control character. All three directory-archive modes (secure, insecure, insecure-compressed) share this method. Covered by `StreamingArchiveServiceZipEntryNameTest` (skipped on platforms where a backslash is itself a path separator, i.e. Windows, since the attack does not exist there).
+
+#### 9.3 [medium] A transient write failure during archive generation can be swallowed, producing a silently incomplete archive
+
+- **Where:** `StreamingArchiveService.java:53-78` (`secureZipFile`) and `:80-101` (`secureZipDirectory`), and by the same mechanism `:103-117` (`insecureCompressedFile`). The "INTENTIONAL DESIGN: No try-with-resources" comment on these methods assumes that any write failure during `fileHelper.transferTo` propagates as an `IOException` and stops the method before `closeEntry()`/`close()` run, so no central directory (or gzip trailer) is ever written over partial data.
+- **Problem:** that assumption does not hold for a write failure that is itself transient (the destination `OutputStream` throws once, then accepts further writes normally -- for example a brief backpressure or I/O hiccup on the socket `secureZipFile`/`secureZipDirectory` ultimately write to, distinct from a destination that keeps failing on every write). Reproduced with a minimal harness that mirrors the exact wrapper chain these methods build (`InterruptibleOutputStream` → `CloseShieldOutputStream` → zip4j's outer AES `ZipOutputStream` → the same pair → the inner STORE `ZipOutputStream`, then `FileHelper.transferTo`'s own `Channels.newChannel(...)`/`FileChannel.transferTo` call) against a destination `OutputStream` that throws `IOException` exactly once, after a fixed number of bytes, and then succeeds on every later call:
+  - `FileChannel.transferTo`'s own loop reported the whole transfer as completed without ever propagating the one-time failure (`transferTo loop completed without throwing`), even though the failing write happened inside that call.
+  - `innerZos.closeEntry()`, `innerZos.close()`, `outerZos.closeEntry()` and `outerZos.close()` then all completed normally too.
+  - `secureZipFile`/`secureZipDirectory` return normally, with no exception at all, despite one write to the real destination having failed mid-transfer.
+  - The exact point where the exception is absorbed (inside the JDK's `FileChannelImpl.transferToArbitraryChannel`/`WritableByteChannelImpl`, inside zip4j's own AES/compression pipeline, or an interaction between the two through the project's own shield/flush wrappers) was not isolated further; what was isolated is that it happens before it ever reaches `StreamingArchiveService`'s own code, so nothing in this class can currently detect it by catching an exception.
+- **Scenario:** a peer downloading a secure quickshare folder or file over a slow or lossy connection experiences one write to the response stream that times out or is reset, but the connection (or whatever wraps it) recovers and accepts the rest of the stream normally -- plausible wherever the outgoing socket write can throw once under transient backpressure without the connection as a whole being unusable. The daemon answers `200` with what looks like a complete, correctly sized, AES-encrypted archive; the recipient's extractor either fails confusingly on a corrupted entry, or (depending on exactly which bytes were lost) silently yields truncated or wrong file content with no error from DropFile at any point.
+- **Access needed:** none beyond an ordinary quickshare download; no attacker is required, only an unreliable network path between the daemon and an honest recipient. This is a reliability/data-integrity finding, not an attack.
+- **Impact:** silent data corruption with no error surfaced to the owner or the recipient, for exactly the failure mode ("a write fails mid-transfer") the method's own design comment says it defends against.
+- **CWE:** CWE-252 (unchecked return value) / CWE-391 (unchecked error condition) -- the one-time failure's signal is lost before `StreamingArchiveService` ever sees it.
+- **Status:** confirmed by a minimal reproduction harness outside the real daemon/HTTP pipeline (2026-12-23, base `a0376e70029cc85f9`'s review of commit `a8314577`), not run through the full `finding-breaker`/`finding-confirmer` two-agent flow against a live daemon. Not yet fixed; the maintainer chose to record this and move on rather than fix it in this pass.
+- **Fix direction (not yet decided):** the cause is outside this class's control (JDK/zip4j internals), so a fix likely has to detect the symptom rather than the cause -- for example, a thin wrapper `OutputStream` around the real destination that latches "a write to me has ever thrown" and is checked (throwing if set) right after `fileHelper.transferTo` returns and again after each `close()` call, so a swallowed failure still aborts the method before any further bytes are written downstream.
 
 ### Area 10: CLI and terminal output (second pass)
 
