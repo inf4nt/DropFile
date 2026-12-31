@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 17.
+Open: 18.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -27,6 +27,7 @@ Open: 17.
 - [ ] 17. A missing value in a store says which store and where it looked (bug)
 - [ ] 18. After an update over an old folder the old CLI keeps running (bug)
 - [ ] 19. `dropf start` reports success when the daemon failed to start (bug)
+- [ ] 20. Investigate the Java AOT cache instead of CDS for the CLI on Termux (tech)
 
 ## Items
 
@@ -294,3 +295,15 @@ Before starting, tell apart "nothing is listening" from "the CLI cannot read the
 **Tests.** The three outcomes of the wait, with a fake process and a fake client. By hand: a wrong seed, a busy port, a normal start on a limit of 0.5 CPU.
 
 **Docs.** Check what `README.md` says about `dropf start` and `dropf daemon start`.
+
+### 20. Investigate the Java AOT cache instead of CDS for the CLI on Termux (tech)
+
+**Where we are.** The launchers build a CDS archive for the CLI on the first run. On the maintainer's machine this works very well: the CLI starts in about 1 second, which is fine for a person. So this is not a problem to fix, only a question to answer: would the AOT cache of Java 25 (`-XX:AOTCacheOutput` for the training run, `-XX:AOTCache` afterwards) be noticeably faster, above all on a phone?
+
+**Not planned: a native image for Termux.** Termux runs on Android's libc, a GraalVM binary built for Linux does not run there, and static linking with `musl` is not supported on Linux ARM64. Termux stays on the JVM jar.
+
+**What to measure.** The same command, three ways: no cache, the current CDS archive, the AOT cache. About 20 runs each, the median, without the first run. Also the time to build each cache and its size on disk.
+
+**Where.** A real Android phone if there is one. An emulator with an `x86_64` image shows whether the cache works in Termux and roughly how the two caches compare, not the speed of an ARM phone; an ARM image on a PC is too slow to measure anything. Termux has an `openjdk-25` package (from reports in `termux-packages`, not checked by us).
+
+**Result.** A change of the launchers only if the gain is noticeable. If there is one, do it together with item 18: an AOT cache goes stale after an update in the same way.
