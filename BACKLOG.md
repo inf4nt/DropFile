@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 13.
+Open: 17.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -23,6 +23,10 @@ Open: 13.
 - [x] 13. `insecureFile` doesn't pin that it flushes the caller's stream (tech)
 - [ ] 14. Move every filesystem-touching test into the e2e Docker module (tech)
 - [ ] 15. A quickshare folder download can make the daemon unresponsive (tech, audit 9.1)
+- [ ] 16. A lifetime for a connection, set by the side that is connected to (feature)
+- [ ] 17. A missing value in a store says which store and where it looked (bug)
+- [ ] 18. After an update over an old folder the old CLI keeps running (bug)
+- [ ] 19. `dropf start` reports success when the daemon failed to start (bug)
 
 ## Items
 
@@ -204,3 +208,89 @@ The maintainer asked (2026-12-23) that every test using the real filesystem move
 `AUDIT.md`'s own "Fix direction" lists several independent angles: resolve the three daemon roots once instead of per file; check each file once, not twice; iterate the walk instead of collecting it; cap the number of entries in a folder archive (at `quickshare add` and again at download); keep the CPU-bound loop off the shared carrier (a small platform-thread pool, a periodic `Thread.yield()`, or raising `-Djdk.virtualThreadScheduler.parallelism`); and a dedicated semaphore for concurrent folder archives, set below the 20 quickshare permits.
 
 **Status: deferred (2026-12-23).** The maintainer added this placeholder to track the finding in the backlog while still deciding which of the fix directions (or combination) to take; AUDIT.md's own "Decision (2026-12-22)" already records it as deferred there too. Update this item once an approach is chosen.
+
+### 16. A lifetime for a connection, set by the side that is connected to (feature)
+
+**Problem.** Trust between two peers never expires: after pairing, B can read what A shares until A revokes B. If somebody copies B's DropFile folder together with the secret, the copy has the same access, and A has no way to know.
+
+**Solution.** A, the side that is connected to, gives the connection a lifetime, for example 1 hour. When the time is over, every operation over that connection gets an error. A thief of B's folder then has only what is left of that hour, and an older copy is useless.
+
+**Status: an idea, not planned now (2026-12-30).** There is currently no task to protect against theft: whoever has the folder and the secret has everything.
+
+**Notes from the code, for whoever picks it up:**
+
+- The tunnel is the place for the check: every peer operation goes through `DefaultTunnelDispatcher.dispatch`, and a check that throws there reaches the client as a tunnel error. `validateSession` (same class) already rejects an expired session.
+- Count the lifetime from `TrustedIn.created`, not from `updated`. `updated` moves at every session renewal, so the client would extend its own access.
+- After an error the client renews the session and retries. Session renewal and readiness (`HandshakeFacade`) have to refuse an expired connection too, or the client keeps renewing and still sees the peer as ready.
+- The check runs when a request arrives. A response that is already streaming finishes; the next request fails.
+- There is no resume: a download that is cut off ends as `ERROR` and its partial file is deleted.
+- A new connection needs a new access key.
+
+**Open questions:** how A chooses the lifetime (with the access key is the obvious place), and whether "no limit" stays the default.
+
+### 17. A missing value in a store says which store and where it looked (bug)
+
+**Problem.** `BootstrapStore.getRequired()` and `SingleValueStore.getRequired()` are a bare `orElseThrow()`, so the message is `No value present`. The likely way to see it: the installation seed was moved out of `conf/`, and the CLI runs in a terminal that does not have `DROPFILE_DAEMON_INSTALLATION_SEED_DIRECTORY` yet. The daemon works, and `dropf status` prints only `No value present` (the seed is read by `CryptoFileOperations` to decrypt the daemon token).
+
+**Solution.** A generic message with the location, through a new `describe()` method. It names neither an environment variable nor a consumer of the store: the path is enough to see that the wrong directory was searched.
+
+```
+Store InstallationSeedBootstrapStoreCacheable. No value found in /home/alice/dropfile/conf/.installation.json
+```
+
+1. `KeyValueStore`: `default String describe()` returns `getClass().getSimpleName()`, so an in-memory store needs nothing.
+2. `FileKeyValueStore`: override it and return `fileProvider.getFilePath().toString()`. `CacheableFileKeyValueStore` inherits it.
+3. `BootstrapStore` and `SingleValueStore`: the same default `describe()`, and `getRequired()` throws `NoSuchElementException` with the message `Store %s. No value found in %s` (the simple class name, then `describe()`), in the style of `KeyValueStore.getRequired(key)`.
+4. `DefaultBootstrapStore` and `DefaultSingleValueStore`: override `describe()` and return `store.describe()`. The seed, node identity and daemon secret stores inherit it and override nothing.
+
+`CryptoFileOperations` and the CLI do not change. `DaemonClient` reads the token with `get()` and keeps its own message for a daemon that was never started.
+
+**Tests.** For both `getRequired()`: on an empty file-backed store the message contains the store class name and the file path; on a store over a runtime key-value store it contains the class name of that store. By hand: move the seed out of `conf/` and run `dropf status` without the variable.
+
+**Docs.** `README.md` does not quote this message, so no change is expected.
+
+### 18. After an update over an old folder the old CLI keeps running (bug)
+
+**Problem.** The `dropf` launchers extract the CLI jar into `jars/cli/cds`, build a class data sharing archive there (`.jsa`) and from then on run that copy. The copy is rebuilt only when the `.jsa` file is missing. A new release unpacked over an old folder replaces `jars/cli/dropfile-cli.jar` but leaves `cds/`, so `dropf` still runs the old code. The `dropfd` launchers have no such cache, so the result is a new daemon with an old CLI.
+
+Affected: `release/unix/dropf`, `release/portable/bin/dropf`, `release/portable/bin/dropf.cmd`, `release/windows/dropf.cmd`.
+
+**Solution.** The cache remembers which jar it was made from. A stamp file in `cds/` is compared on every start, and the cache is rebuilt when the `.jsa` is missing or the stamp differs. Compare for "not equal", not "newer than": a jar from an archive can be older than the cache, and going back to an older release has to work too.
+
+- Unix and portable shell scripts: the stamp is `cksum < "$ORIGINAL_JAR"` (the same output on Linux, macOS and Termux; `stat` takes different options on GNU and macOS).
+- `.cmd` scripts: the stamp is the size and time of the jar, `for %%F in ("%ORIGINAL_JAR%") do set "STAMP=%%~zF %%~tF"`, without starting an external program.
+- Write the stamp only after the extraction and the training run succeeded.
+
+```sh
+STAMP_PATH="$CDS_DIR/source.stamp"
+STAMP=$(cksum < "$ORIGINAL_JAR")
+
+if [ ! -f "$JSA_PATH" ] || [ "$(cat "$STAMP_PATH" 2>/dev/null)" != "$STAMP" ]; then
+    rm -rf "$CDS_DIR"
+    # extraction and training run, as now
+    printf '%s\n' "$STAMP" > "$STAMP_PATH"
+fi
+```
+
+**Rejected.** The version from `pom.xml` (two nightly builds can have the same version); removing `cds/` at install time (an update is unpacking by hand, nothing would remove it); dropping CDS (the CLI would start noticeably slower).
+
+**To check.** `cksum` reads the whole jar on every start; the added time is not measured, check it on Termux. By hand: install a release, run `dropf`, unpack a build with a different jar over it, run `dropf` again and see that the cache was rebuilt and the new code runs; then the same going back.
+
+### 19. `dropf start` reports success when the daemon failed to start (bug)
+
+**Problem.** `DaemonStartCommand` starts the launcher with its output discarded and waits 5 seconds. A process that is still alive is reported as `Command completed successfully`. A daemon that fails later (a wrong installation seed, a busy port, a broken configuration) looks started. With a wrong seed it exited after 2 to 18 seconds, depending on the CPU limit (measured by hand in Docker on 2026-12-31); on 1 CPU or less the false success appeared in every measurement.
+
+Two more faults of the same command:
+- the exit code is 0 even after `Process failed`, so a script cannot tell;
+- `isDaemonReachable()` treats every exception as "not running", so a CLI that cannot read the token starts a second daemon next to the working one.
+
+**Solution.** Instead of a fixed wait, poll `ping` (about every 500 ms) until one of:
+- the daemon answers 200: success. A 404 means "not ready yet", the daemon answers it before its startup phases finish. Every poll has to read the token again, the daemon writes a new one on every start;
+- the process has exited: failure, a non-zero exit code, and a hint to look into `logs/`;
+- a time limit passes (for example 60 seconds): "not answering yet", a non-zero exit code.
+
+Before starting, tell apart "nothing is listening" from "the CLI cannot read the token or the seed": in the second case print that error and do not start a process.
+
+**Tests.** The three outcomes of the wait, with a fake process and a fake client. By hand: a wrong seed, a busy port, a normal start on a limit of 0.5 CPU.
+
+**Docs.** Check what `README.md` says about `dropf start` and `dropf daemon start`.
