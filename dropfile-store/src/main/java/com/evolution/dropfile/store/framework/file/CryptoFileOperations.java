@@ -8,7 +8,9 @@ import com.evolution.dropfile.common.io.InputStreamPipeline;
 import com.evolution.dropfile.store.seed.InstallationSeedBootstrapStore;
 import lombok.RequiredArgsConstructor;
 
+import javax.crypto.AEADBadTagException;
 import javax.crypto.SecretKey;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -57,7 +59,40 @@ public class CryptoFileOperations implements FileOperations {
                     SecretKey secretKey = getSecretKey();
                     return cryptoTunnel.decryptStreaming(in, CRYPTO_AAD, secretKey);
                 })
+                .add(in -> explainDecryptionFailure(in, destination))
                 .get();
+    }
+
+    // The authentication tag is checked while the stream is read, so a wrong key shows up here and not in read().
+    private InputStream explainDecryptionFailure(InputStream decrypted, Path source) {
+        return new FilterInputStream(decrypted) {
+            @Override
+            public int read() throws IOException {
+                try {
+                    return super.read();
+                } catch (IOException e) {
+                    throw explain(e, source);
+                }
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) throws IOException {
+                try {
+                    return super.read(buffer, offset, length);
+                } catch (IOException e) {
+                    throw explain(e, source);
+                }
+            }
+
+            private IOException explain(IOException e, Path source) {
+                if (!(e.getCause() instanceof AEADBadTagException)) {
+                    return e;
+                }
+                return new IOException("Cannot decrypt " + source + ". Most likely the installation seed is not the one " +
+                        "the file was encrypted with (check DROPFILE_DAEMON_INSTALLATION_SEED_DIRECTORY), " +
+                        "or the file is damaged", e);
+            }
+        };
     }
 
     private SecretKey getSecretKey() throws IOException {

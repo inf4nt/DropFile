@@ -516,6 +516,25 @@ A file that is not valid JSON, or that has fields the daemon does not know, make
 The encrypted files can only be read together with `.installation.json`. That also means **a backup of `conf/` contains everything
 needed to impersonate your daemon to its peers**, so store backups as carefully as you would store a private key.
 
+#### Keeping the seed outside the folder
+
+`.installation.json` can be kept in another directory, so that a copy of the DropFile folder alone cannot decrypt the `.bin` files. This does not help against someone
+who can also read that directory, and the folder is no longer enough to restore the installation: back up the seed too.
+
+1. Stop the daemon: `dropf shutdown`, and back up the whole `dropfile/` folder. This backup still contains the seed, so it can decrypt itself: keep it in a safe
+   place, or delete it once the daemon runs with the moved seed.
+2. Move `conf/.installation.json` to a directory of its own. The daemon does not share anything inside the seed directory or any folder that contains it, so a seed
+   kept directly in your home directory would block sharing from the whole home directory.
+3. Set `DROPFILE_DAEMON_INSTALLATION_SEED_DIRECTORY` to that directory permanently for your account (`setx` on Windows, your shell profile on Linux and macOS),
+   then open a new terminal. Both the daemon and the CLI need it.
+
+If the daemon is started without the variable, it creates a new seed in `conf/` and then fails to start, because that seed cannot decrypt the existing files.
+The log in `logs/` says `Cannot decrypt` and names the file; `dropf daemon start` itself does not print it. Delete the new `conf/.installation.json`, set the variable and
+start again. **Never copy the new file over your own seed:** the encrypted files could not be read any more.
+
+The same happens if the variable points to the wrong directory, for example because of a typo. The new seed is then created in that directory, not in `conf/`:
+check the path, delete the `.installation.json` that appeared there, correct the variable and start again.
+
 # Building from source
 
 Building requires Java 25 and Maven:
