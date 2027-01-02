@@ -7,10 +7,10 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.channels.ReadableByteChannel;
-import java.nio.channels.WritableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -18,66 +18,166 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Objects;
 
 public class FileHelper {
 
     private static final String SHA256 = "SHA-256";
 
-    public void transferTo(Path path, OutputStream outputStreamArgument) throws IOException {
-        InterruptibleOutputStream outputStream = InterruptibleOutputStream.stream(
-                CloseShieldOutputStream.stream(outputStreamArgument)
-        );
+    public static final int DEFAULT_BUFFER_SIZE = 16384;
 
-        try (FileChannel fileChannel = FileChannel.open(path, StandardOpenOption.READ);
-             WritableByteChannel writableByteChannel = Channels.newChannel(outputStream)) {
+    public void transferTo(Path sourceTransferFrom, OutputStream outputStreamArgumentTransferTo) throws IOException {
+        Objects.requireNonNull(sourceTransferFrom, "sourceTransferFrom");
+        Objects.requireNonNull(outputStreamArgumentTransferTo, "outputStreamArgumentTransferTo");
 
-            long position = 0;
-            long size = fileChannel.size();
+        try (FileChannel fileChannel = FileChannel.open(sourceTransferFrom, StandardOpenOption.READ)) {
+            InterruptibleOutputStream transferToOutputStream = InterruptibleOutputStream.stream(
+                    CloseShieldOutputStream.stream(outputStreamArgumentTransferTo)
+            );
+            Throwable failure = null;
+            try {
+                long expectedSize = fileChannel.size();
+                long transferred = 0;
+                ByteBuffer byteBuffer = ByteBuffer.allocate((int) Math.min(DEFAULT_BUFFER_SIZE, expectedSize));
 
-            while (position < size) {
-                long transferred = fileChannel.transferTo(position, size - position, writableByteChannel);
+                while (true) {
+                    if (transferred >= expectedSize) {
+                        break;
+                    }
 
-                if (transferred <= 0) {
-                    throw new IOException(String.format(
-                            "Failed to transfer file content: '%s'. Expected to read %d bytes, but got 0. " +
-                                    "The file might have been concurrently truncated or modified during the transfer.",
-                            path, size - position
-                    ));
+                    byteBuffer.clear();
+                    byteBuffer.limit((int) Math.min(byteBuffer.capacity(), expectedSize - transferred));
+                    int read = fileChannel.read(byteBuffer);
+                    if (read <= 0) {
+                        break;
+                    }
+                    byteBuffer.flip();
+
+                    transferToOutputStream.write(byteBuffer.array(), byteBuffer.position(), byteBuffer.remaining());
+                    transferred = transferred + read;
                 }
 
-                position += transferred;
+                if (transferred != expectedSize) {
+                    throw new IOException(String.format(
+                            "Concurrent modification detected: Expected to transfer %d bytes, but read %d bytes from %s",
+                            expectedSize, transferred, sourceTransferFrom
+                    ));
+                }
+            } catch (Throwable throwable) {
+                failure = throwable;
+            }
+
+            // Both run, also after a failure. The first failure stays the primary one.
+            // A stream may throw one and the same exception object twice.
+            try {
+                transferToOutputStream.flush();
+            } catch (Throwable throwable) {
+                if (failure == null) {
+                    failure = throwable;
+                } else if (failure != throwable) {
+                    failure.addSuppressed(throwable);
+                }
+            }
+            try {
+                transferToOutputStream.close();
+            } catch (Throwable throwable) {
+                if (failure == null) {
+                    failure = throwable;
+                } else if (failure != throwable) {
+                    failure.addSuppressed(throwable);
+                }
+            }
+
+            if (failure != null) {
+                throw ThrowableUtils.rethrowIOException(failure);
             }
         }
     }
 
-    public void write(FileChannel fileChannel,
-                      InputStream inputStream,
+    public void write(InputStream sourceInputStream,
+                      FileChannel fileChannelWriteTo,
                       long position,
                       long size) throws IOException {
-        try (ReadableByteChannel readableByteChannel = Channels.newChannel(CloseShieldInputStream.stream(inputStream))) {
-            long offset = position;
-            long remaining = size;
+        Objects.requireNonNull(sourceInputStream, "sourceInputStream");
+        Objects.requireNonNull(fileChannelWriteTo, "fileChannelWriteTo");
+        if (position < 0) {
+            throw new IllegalArgumentException("Position cannot be negative, got: %d".formatted(position));
+        }
+        if (size <= 0) {
+            throw new IllegalArgumentException("Size must be strictly positive, got: %d".formatted(size));
+        }
 
-            while (remaining > 0) {
-                long transferred = fileChannel.transferFrom(readableByteChannel, offset, remaining);
+        ByteBuffer byteBuffer = ByteBuffer.allocate((int) Math.min(DEFAULT_BUFFER_SIZE, size));
 
-                if (transferred <= 0) {
-                    throw new EOFException(String.format(
-                            "Premature EOF: Failed to transfer entire file content. Expected %d bytes, but was missing %d bytes",
-                            size, remaining
+        long offset = position;
+        long remaining = size;
+
+        try (ReadableByteChannel readableByteChannel = Channels.newChannel(CloseShieldInputStream.stream(sourceInputStream))) {
+
+            while (true) {
+                if (remaining == 0) {
+                    break;
+                }
+                if (remaining < 0) {
+                    throw new IOException(String.format(
+                            "Wrote more bytes than requested: remaining became negative (%d)",
+                            remaining
                     ));
                 }
 
-                offset += transferred;
-                remaining -= transferred;
+                byteBuffer.clear();
+                byteBuffer.limit((int) Math.min(byteBuffer.capacity(), remaining));
+                int read = readableByteChannel.read(byteBuffer);
+                if (read <= 0) {
+                    break;
+                }
+                byteBuffer.flip();
+
+                while (byteBuffer.hasRemaining()) {
+                    int byteBufferRemaining = byteBuffer.remaining();
+
+                    int written = fileChannelWriteTo.write(byteBuffer, offset);
+
+                    if (written > byteBufferRemaining) {
+                        throw new IOException(String.format(
+                                "FileChannel.write reported writing %d bytes from a buffer that only had %d remaining",
+                                written, byteBufferRemaining
+                        ));
+                    }
+
+                    if (written <= 0) {
+                        throw new EOFException(String.format(
+                                "Premature EOF: Failed to transfer entire file content. Expected %d bytes, but was missing %d bytes",
+                                size, remaining
+                        ));
+                    }
+
+                    remaining = remaining - written;
+                    offset = offset + written;
+                }
             }
+        }
+
+        if (remaining > 0) {
+            throw new EOFException(String.format(
+                    "Premature EOF: Failed to transfer entire file content. Expected %d bytes, but was missing %d bytes",
+                    size, remaining
+            ));
         }
     }
 
     public InputStream readStream(Path path, long skip, int take) throws IOException {
+        Objects.requireNonNull(path, "path");
+        if (take <= 0) {
+            throw new IllegalArgumentException("Take must be strictly positive, got: %d".formatted(take));
+        }
         long fileSize = Files.size(path);
         if (skip < 0 || skip >= fileSize) {
             throw new IllegalArgumentException("Invalid skip position: %d. File size: %d".formatted(skip, fileSize));
+        }
+        if (take > fileSize - skip) {
+            throw new IllegalArgumentException(
+                    "Range is outside the file: skip %d, take %d, file size %d".formatted(skip, take, fileSize));
         }
 
         FileChannel fileChannel = null;
@@ -106,6 +206,9 @@ public class FileHelper {
     }
 
     public void outputStreamConsumer(Path path, OutputStreamConsumer outputStreamConsumer) throws IOException {
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(outputStreamConsumer, "outputStreamConsumer");
+
         try (FileChannel channel = FileChannel.open(
                 path,
                 StandardOpenOption.WRITE,
@@ -118,6 +221,8 @@ public class FileHelper {
     }
 
     public String sha256(Path path) throws NoSuchAlgorithmException, IOException {
+        Objects.requireNonNull(path, "path");
+
         MessageDigest digest = MessageDigest.getInstance(SHA256);
 
         OutputStream digestOutputStream = InterruptibleOutputStream.stream(
@@ -134,16 +239,36 @@ public class FileHelper {
                 }
         );
 
-        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ);
-             InputStream inputStream = Channels.newInputStream(channel)) {
-
+        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
+            long transferred = 0;
             long expectedSize = channel.size();
-            long transferred = inputStream.transferTo(digestOutputStream);
 
-            if (transferred != expectedSize) {
+            ByteBuffer byteBuffer = ByteBuffer.allocate((int) Math.min(DEFAULT_BUFFER_SIZE, expectedSize));
+
+            while (true) {
+                if (transferred >= expectedSize) {
+                    break;
+                }
+
+                byteBuffer.clear();
+                byteBuffer.limit((int) Math.min(byteBuffer.capacity(), expectedSize - transferred));
+                int read = channel.read(byteBuffer);
+                if (read <= 0) {
+                    break;
+                }
+                byteBuffer.flip();
+
+                digestOutputStream.write(byteBuffer.array(), byteBuffer.position(), byteBuffer.remaining());
+                transferred = transferred + read;
+            }
+            digestOutputStream.flush();
+
+            // The size of the open file, not of the path: the file at the path may have been replaced.
+            long actualSize = channel.size();
+            if (transferred != expectedSize || actualSize != expectedSize) {
                 throw new IOException(String.format(
-                        "Concurrent modification detected: Expected to hash %d bytes, but read %d bytes from %s",
-                        expectedSize, transferred, path
+                        "Concurrent modification detected: size at start %d, size now %d, hashed %d bytes of %s",
+                        expectedSize, actualSize, transferred, path
                 ));
             }
         }

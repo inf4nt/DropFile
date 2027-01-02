@@ -20,7 +20,7 @@ Out of scope on purpose, in both passes: backward compatibility, data migrations
 
 ## Tracker
 
-Tick a finding when its fix lands. Open: critical 0, high 0, medium 3, low 9.
+Tick a finding when its fix lands. Open: critical 0, high 0, medium 2, low 8.
 
 **High**
 
@@ -33,7 +33,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 3, low 9.
 - [x] 4.1 `download kill` and `kill-all` delete completed downloads, and through a stale entry a foreign file
 - [ ] 9.1 A quickshare folder download holds the only carrier thread for minutes and keeps per-file state on the heap
 - [x] 9.2 Zip entry names keep `..` segments from file names that contain backslashes (Linux, macOS)
-- [ ] 9.3 A transient write failure during archive generation can be swallowed, producing a silently incomplete archive
+- [x] 9.3 A transient write failure during archive generation can be swallowed, producing a silently incomplete archive
 - [ ] 14.1 Tomcat 11.0.22 lacks fixes in the async-dispatch path that every peer request takes
 
 **Low**
@@ -48,7 +48,7 @@ Tick a finding when its fix lands. Open: critical 0, high 0, medium 3, low 9.
 - [x] 4.2 A HEAD request or a link-preview bot burns a single-use quickshare link
 - [x] 4.3 `quickshare rm` and the TTL do not stop transfers in progress
 - [x] 4.4 All chunks of a download are queued at once on a shared FIFO pool
-- [ ] 4.5 A transient write failure while saving a download chunk can be swallowed, defeating the per-chunk retry
+- [x] 4.5 A transient write failure while saving a download chunk can be swallowed, defeating the per-chunk retry
 - [ ] 5.1 The CLI does not authenticate the daemon
 - [x] 5.2 Peer-supplied strings reach the terminal without control-character filtering
 - [x] 5.3 Secrets are passed as command-line arguments
@@ -200,8 +200,8 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Access needed:** none; like 9.3 this is a reliability/data-integrity finding, not an attack -- it needs only a transient local I/O hiccup during an otherwise ordinary download.
 - **Impact:** mitigated by `SingleRunDownloadProcedure.totalDigestHandler` (`:237-248`), which hashes the complete downloaded file with SHA-256 and compares it to `manifest.hash()` after all chunks finish. A lost span of bytes from this bug is virtually certain to produce a hash mismatch, which throws `SecurityException("Total digest mismatch...")` rather than silently accepting the corrupted file -- unlike 9.3's archive output, which DropFile itself never re-verifies end to end. The practical effect here is a spurious, security-sounding hard failure of the whole download on an ordinary transient disk hiccup, not silent acceptance of a corrupted file. Separately: `FileHelper.transferTo`/`write` are a shared utility, and the same swallow would carry the same risk for any future caller regardless of how sensitive the data it writes is; today's two callers (this one, and 9.3's `StreamingArchiveService`) are the only uses, and neither writes key material -- `.daemon.bin`/`.node.identity.bin`/`.trustin.bin`/`.trustout.bin` go through `FileHelper.outputStreamConsumer` (`FileHelper.java:108-118`), which uses `Channels.newOutputStream(channel)` and a direct callback, never `FileChannel.transferTo`/`transferFrom`, so key material is not affected by this bug.
 - **CWE:** CWE-252 (unchecked return value) / CWE-391 (unchecked error condition), same family as 9.3.
-- **Status:** confirmed by code reading (the JDK source for `transferFromArbitraryChannel` was read directly and is symmetric to 9.3's already-isolated `transferToArbitraryChannel`); not reproduced with a harness.
-- **Fix direction:** shared with 9.3 -- stop `FileHelper.transferTo` and `FileHelper.write` from calling `FileChannel.transferTo`/`transferFrom` at all, and replace both with a manual buffered `FileChannel.read(ByteBuffer)`/`OutputStream.write(...)` loop (the pattern `FileHelper.sha256` already uses via the unrelated, swallow-free `InputStream.transferTo(OutputStream)`). This keeps the only interruption behavior that was ever genuine (`FileChannel`'s own read-side `InterruptibleChannel` semantics; the JDK's own source labels the write-side `Channels.newChannel` wrapper `// Not really interruptible`, and the project's own `InterruptibleOutputStream` already provides the real write-side interruption independently of NIO) while removing the swallow-prone JDK call from the class for every current and future caller, rather than patching each call site separately.
+- **Status:** fixed (2027-01-02). `FileHelper.write` no longer calls `FileChannel.transferFrom`: it copies through its own buffer loop with `FileChannel.write`, so a write failure propagates and `RetryExecutor` retries the chunk. Covered by `FileHelperTest.write_ShouldPropagateAWriteFailure_AfterPartialProgress`. Before the fix the finding was confirmed by code reading only (the JDK source for `transferFromArbitraryChannel`), not reproduced with a harness.
+- **Fix direction:** shared with 9.3 -- stop `FileHelper.transferTo` and `FileHelper.write` from calling `FileChannel.transferTo`/`transferFrom` at all, and replace both with a manual buffered `FileChannel.read(ByteBuffer)`/`OutputStream.write(...)` loop. This keeps the only interruption behavior that was ever genuine (`FileChannel`'s own read-side `InterruptibleChannel` semantics; the JDK's own source labels the write-side `Channels.newChannel` wrapper `// Not really interruptible`, and the project's own `InterruptibleOutputStream` already provides the real write-side interruption independently of NIO) while removing the swallow-prone JDK call from the class for every current and future caller, rather than patching each call site separately.
 
 ### Area 5: CLI
 
@@ -376,7 +376,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 - **Access needed:** none beyond an ordinary quickshare download; no attacker is required, only an unreliable network path between the daemon and an honest recipient. This is a reliability/data-integrity finding, not an attack.
 - **Impact:** silent data corruption (a CRC32 that reflects one chunk counted twice, and compressed/encrypted bytes from a double-processed `Deflater`/AES state) with no error surfaced to the owner or the recipient, for exactly the failure mode ("a write fails mid-transfer") the method's own design comment says it defends against.
 - **CWE:** CWE-252 (unchecked return value) / CWE-391 (unchecked error condition) -- the one-time failure's signal is lost before `StreamingArchiveService` ever sees it.
-- **Status:** confirmed by a minimal reproduction harness outside the real daemon/HTTP pipeline (2026-12-23, examining commit `a8314577`), not run through the full `finding-breaker`/`finding-confirmer` two-agent flow against a live daemon; the root cause above was isolated in a follow-up session the same day. A symptom-detecting fix (see "Fix direction") has been drafted against `StreamingArchiveService.java`, not yet committed.
+- **Status:** fixed (2027-01-02). `FileHelper.transferTo` no longer calls `FileChannel.transferTo`: it reads into its own buffer and writes to the destination itself, so a failed write propagates and nothing is sent again. Covered by `FileHelperTest.transferTo_ShouldPropagateTheWriteFailure_AndWriteNothingAfterIt`. Before the fix the finding was confirmed by a minimal reproduction harness outside the real daemon/HTTP pipeline (2026-12-23, examining commit `a8314577`), not run through the full `finding-breaker`/`finding-confirmer` two-agent flow against a live daemon; the root cause above was isolated in a follow-up session the same day.
 - **Fix direction:** the cause is outside this class's control (JDK internals, confirmed above). A symptom-detecting wrapper (a thin `OutputStream` around the real destination that latches "a write to me has ever thrown", checked after `fileHelper.transferTo` returns and after each `close()` call) was drafted first; see 4.5, which found the same swallow on `FileHelper`'s receive side (`transferFrom`) and settled on a root-cause fix instead -- stop `FileHelper.transferTo`/`write` from calling `FileChannel.transferTo`/`transferFrom` at all, replacing both with a manual buffered `FileChannel.read(ByteBuffer)`/`OutputStream.write(...)` loop (the pattern `FileHelper.sha256` already uses). That removes the swallow-prone JDK call from the class for every caller, instead of detecting its symptom at each call site separately.
 
 ### Area 10: CLI and terminal output (second pass)

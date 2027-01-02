@@ -221,7 +221,7 @@ public class SingleRunDownloadProcedure {
                             chunkManifest.size(),
                             chunkManifest.position(),
                             compressible)) {
-                        fileHelper.write(writeToFileChannel, stream, chunkManifest.position(), chunkManifest.size());
+                        fileHelper.write(stream, writeToFileChannel, chunkManifest.position(), chunkManifest.size());
                     }
                     return 1;
                 })
