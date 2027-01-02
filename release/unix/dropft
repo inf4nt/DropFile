@@ -1,0 +1,30 @@
+#!/usr/bin/env sh
+set -e
+
+REAL_SCRIPT_PATH=$(realpath "$0" 2>/dev/null || readlink -f "$0")
+SCRIPT_DIR=$(dirname -- "$REAL_SCRIPT_PATH")
+APPLICATION_HOME=$(dirname -- "$SCRIPT_DIR")
+
+TUI_JAR="$APPLICATION_HOME/jars/tui/dropfile-tui.jar"
+
+JAVA_PATH="$APPLICATION_HOME/runtime/bin/java"
+SPRING_APPLICATION_PROPERTIES_PATH="$APPLICATION_HOME/conf/dropfile-tui.application.properties"
+
+DROPFILE_DAEMON_DAEMON_SECRETS_DIRECTORY="${DROPFILE_DAEMON_DAEMON_SECRETS_DIRECTORY:-$APPLICATION_HOME/conf}"
+DROPFILE_DAEMON_INSTALLATION_SEED_DIRECTORY="${DROPFILE_DAEMON_INSTALLATION_SEED_DIRECTORY:-$APPLICATION_HOME/conf}"
+
+DROPFILE_TUI_CPU_COUNT="${DROPFILE_TUI_CPU_COUNT:-1}"
+DROPFILE_TUI_RAM_MB_XMX="${DROPFILE_TUI_RAM_MB_XMX:-128}"
+DROPFILE_TUI_RAM_MB_XMS="${DROPFILE_TUI_RAM_MB_XMS:-64}"
+
+exec "$JAVA_PATH" \
+    "-XX:ActiveProcessorCount=$DROPFILE_TUI_CPU_COUNT" \
+    "-Xmx${DROPFILE_TUI_RAM_MB_XMX}m" \
+    "-Xms${DROPFILE_TUI_RAM_MB_XMS}m" \
+    "-Dspring.aot.enabled=true" \
+    "-Ddropfile.home=$APPLICATION_HOME" \
+    "-Dspring.config.location=file:$SPRING_APPLICATION_PROPERTIES_PATH" \
+    "-Ddropfile.daemon.daemon-secrets.directory=$DROPFILE_DAEMON_DAEMON_SECRETS_DIRECTORY" \
+    "-Ddropfile.daemon.installation-seed.directory=$DROPFILE_DAEMON_INSTALLATION_SEED_DIRECTORY" \
+    -jar "$TUI_JAR" \
+    "$@"

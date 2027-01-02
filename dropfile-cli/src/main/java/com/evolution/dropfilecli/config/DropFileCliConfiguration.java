@@ -1,16 +1,10 @@
 package com.evolution.dropfilecli.config;
 
+import com.evolution.dropfile.client.DaemonClient;
+import com.evolution.dropfile.client.DaemonClientSettings;
+import com.evolution.dropfile.client.DaemonSecretStoreFactory;
 import com.evolution.dropfile.common.SystemInfoProvider;
-import com.evolution.dropfile.common.crypto.CryptoTunnel;
-import com.evolution.dropfile.common.crypto.CryptoTunnelChaCha20Poly1305;
-import com.evolution.dropfile.common.io.FileHelper;
-import com.evolution.dropfile.store.framework.KeyValueStore;
-import com.evolution.dropfile.store.framework.file.*;
-import com.evolution.dropfile.store.secret.DaemonSecret;
 import com.evolution.dropfile.store.secret.DaemonSecretStore;
-import com.evolution.dropfile.store.secret.DefaultDaemonSecretStore;
-import com.evolution.dropfile.store.seed.InstallationSeedBootstrapStore;
-import com.evolution.dropfile.store.seed.InstallationSeedBootstrapStoreCacheable;
 import com.evolution.dropfilecli.util.DateUtils;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.JsonSerializer;
@@ -19,14 +13,11 @@ import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Primary;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
-import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
-import java.util.UUID;
 
 @Configuration
 public class DropFileCliConfiguration {
@@ -61,75 +52,25 @@ public class DropFileCliConfiguration {
     }
 
     @Bean
-    public CryptoTunnel cryptoTunnel() {
-        return new CryptoTunnelChaCha20Poly1305();
-    }
-
-    @Bean
-    public FileHelper fileHelper() {
-        return new FileHelper();
-    }
-
-    @Primary
-    @Bean
-    public FileSystemOperations fileSystemOperations(FileHelper fileHelper) {
-        return new FileSystemOperations(fileHelper);
-    }
-
-    @Bean
-    public CryptoFileOperations cryptoFileOperations(FileOperations fileOperations,
-                                                     CryptoTunnel cryptoTunnel,
-                                                     InstallationSeedBootstrapStore installationSeedBootstrapStore) {
-        return new CryptoFileOperations(
-                fileOperations,
-                cryptoTunnel,
-                installationSeedBootstrapStore
-        );
-    }
-
-    @Bean
-    public FileProvider daemonSecretsFileProvider(CliApplicationProperties applicationProperties) {
-        return new FileProviderImpl(
-                new DirectoryProviderImpl(applicationProperties.daemonSecretsDirectory),
-                Paths.get(".daemon.bin")
-        );
-    }
-
-    @Bean
-    public FileProvider installationSeedFileProvider(CliApplicationProperties applicationProperties) {
-        return new FileProviderImpl(
-                new DirectoryProviderImpl(applicationProperties.daemonInstallationSeedDirectory),
-                Paths.get(".installation.json")
-        );
-    }
-
-    @Bean
-    public DaemonSecretStore daemonSecretStore(FileProvider daemonSecretsFileProvider,
-                                               CryptoFileOperations fileOperations,
+    public DaemonSecretStore daemonSecretStore(CliApplicationProperties applicationProperties,
                                                ObjectMapper objectMapper) {
-        SerdeOperations<DaemonSecret> serdeOperations = new JsonSerdeOperations<>(
-                objectMapper,
-                DaemonSecret.class
+        return DaemonSecretStoreFactory.create(
+                applicationProperties.daemonSecretsDirectory,
+                applicationProperties.daemonInstallationSeedDirectory,
+                objectMapper
         );
-        KeyValueStore<DaemonSecret> store = new FileKeyValueStore<>(
-                daemonSecretsFileProvider, fileOperations, serdeOperations
-        );
-        return new DefaultDaemonSecretStore(store);
     }
 
     @Bean
-    public InstallationSeedBootstrapStore installationSeedBootstrapStore(FileProvider installationSeedFileProvider,
-                                                                         FileOperations fileOperations,
-                                                                         ObjectMapper objectMapper) {
-        SerdeOperations<UUID> serdeOperations = new JsonSerdeOperations<>(
-                objectMapper,
-                UUID.class
+    public DaemonClient daemonClient(HttpClient httpClient,
+                                     CliApplicationProperties applicationProperties,
+                                     DaemonSecretStore daemonSecretStore,
+                                     ObjectMapper objectMapper) {
+        DaemonClientSettings settings = new DaemonClientSettings(
+                applicationProperties.daemonHost,
+                applicationProperties.daemonPort,
+                applicationProperties.daemonClientHttpRequestTimeoutMillis
         );
-        CacheableFileKeyValueStore<UUID> store = new CacheableFileKeyValueStore<>(
-                installationSeedFileProvider,
-                fileOperations,
-                serdeOperations
-        );
-        return new InstallationSeedBootstrapStoreCacheable(store);
+        return new DaemonClient(httpClient, settings, daemonSecretStore, objectMapper);
     }
 }

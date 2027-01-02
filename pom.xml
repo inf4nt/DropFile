@@ -13,7 +13,9 @@
     <modules>
         <module>dropfile-common</module>
         <module>dropfile-store</module>
+        <module>dropfile-client</module>
         <module>dropfile-cli</module>
+        <module>dropfile-tui</module>
         <module>dropfile-daemon</module>
     </modules>
 </project>

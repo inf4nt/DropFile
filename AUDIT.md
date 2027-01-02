@@ -207,7 +207,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 #### 5.1 [low] The CLI does not authenticate the daemon
 
-- **Where:** `DaemonClient.java:278-299`: requests with the Bearer token go to `127.0.0.1:18181`, and nothing checks who answers. `DaemonStartCommand.java:32-33` and `:85-88` (`isDaemonReachable`): any 200 response to `GET /api/daemon/ping` counts as "Daemon is already running", and the real daemon is not started.
+- **Where:** `DaemonClient.java:275-296`: requests with the Bearer token go to `127.0.0.1:18181`, and nothing checks who answers. `DaemonStartCommand.java:32-33` and `:85-88` (`isDaemonReachable`): any 200 response to `GET /api/daemon/ping` counts as "Daemon is already running", and the real daemon is not started.
 - **Scenario:** a multi-user host. User A's daemon has shut itself down after 30 minutes of inactivity. User B binds `127.0.0.1:18181` with a server that answers 200 to everything. A runs `dropf daemon start` and sees "Daemon is already running". A then runs `dropf connections connect 203.0.113.5:18181 --secret abcd-efgh-jkmn`, and the access key goes to B. Within the key's 10 minutes B pairs with the remote node in A's place and gets access to its shares. B also sees the paths A passes to `share add` and `quickshare add`. The attack works even with a correctly restricted `conf/`, so it does not depend on 3.1.
 - **Status:** confirmed by code and reproduced on 2026-12-21: two Linux users in a Docker container, the daemon's owner (alice) and an unprivileged second user (bob). Alice's real daemon was started once (so a daemon token exists), then killed to simulate the idle shutdown. Bob occupied the freed port with a one-endpoint FastAPI program that is not `dropfile-daemon` and answers 200 to everything, logging what it receives. Alice's CLI treated it as her daemon ("Daemon is already running"), and `dropf connections connect ... --secret` sent it her daemon token and the access key she typed, both in clear text:
   ```
@@ -411,7 +411,7 @@ Missing negative tests have their own checklist under [Missing negative tests](#
 
 #### 10.2 [low] Addendum to 5.1: the CLI reads daemon responses without a size limit
 
-- **Where:** `DaemonClient.java:260` reads the response with `HttpResponse.BodyHandlers.ofByteArray()`. The body is then printed, or appended to error messages (10.1).
+- **Where:** `DaemonClient.java:257` reads the response with `HttpResponse.BodyHandlers.ofByteArray()`. The body is then printed, or appended to error messages (10.1).
 - **Problem:** 5.1 (still open; the fix is planned in `BACKLOG.md`, item 6) is that the CLI does not authenticate the daemon. That fix should cover two more details:
   - whatever answers on the daemon port can send a body of any size, and the CLI collects all of it in memory;
   - that body can contain control characters (10.1).

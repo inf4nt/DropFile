@@ -1,15 +1,13 @@
-package com.evolution.dropfilecli.client;
+package com.evolution.dropfile.client;
 
 import com.evolution.dropfile.common.CommonUtils;
 import com.evolution.dropfile.common.CriteriaEnvelope;
 import com.evolution.dropfile.common.dto.*;
 import com.evolution.dropfile.store.secret.DaemonSecret;
 import com.evolution.dropfile.store.secret.DaemonSecretStore;
-import com.evolution.dropfilecli.config.CliApplicationProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.net.ConnectException;
@@ -22,7 +20,6 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.NoSuchElementException;
 
-@Component
 @RequiredArgsConstructor
 public class DaemonClient {
 
@@ -30,7 +27,7 @@ public class DaemonClient {
 
     private final HttpClient httpClient;
 
-    private final CliApplicationProperties applicationProperties;
+    private final DaemonClientSettings settings;
 
     private final DaemonSecretStore daemonSecretStore;
 
@@ -278,9 +275,9 @@ public class DaemonClient {
     private HttpRequest.Builder httpRequestBuilder(String method,
                                                    String path,
                                                    HttpRequest.BodyPublisher bodyPublisher) {
-        URI uri = CommonUtils.toURI(applicationProperties.daemonHost, applicationProperties.daemonPort)
+        URI uri = CommonUtils.toURI(settings.host(), settings.port())
                 .resolve(path);
-        Duration timeoutDuration = Duration.ofMillis(applicationProperties.daemonClientHttpRequestTimeoutMillis);
+        Duration timeoutDuration = Duration.ofMillis(settings.requestTimeoutMillis());
         if (!timeoutDuration.isPositive()) {
             throw new IllegalArgumentException("Invalid timeout %s. Timeout must be greater than zero".formatted(
                     timeoutDuration.toMillis()

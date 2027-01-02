@@ -1,6 +1,6 @@
 # Development daemon instances
 
-Build the daemon and CLI jars from the repository root with `mvn package`.
+Build the daemon, CLI and TUI jars from the repository root with `mvn package`.
 The launch scripts find the packaged jars under each module's `target` directory
 and expect exactly one matching jar per module.
 
@@ -17,6 +17,20 @@ uses port `18181` and stores its secrets and installation seed in the project
 root `conf/` directory when launched from the project root (for example, from
 IntelliJ IDEA). This keeps the IDE daemon separate from the script daemon's
 default `conf/dev2/` data.
+
+## TUI
+
+`dev-tui.{sh,cmd}` starts the terminal interface with the same variables, secrets
+and port as `dev-cli.{sh,cmd}`. It needs a real terminal: its input and output
+cannot be redirected.
+
+```sh
+./development/dev-tui.sh
+```
+
+```powershell
+.\development\dev-tui.cmd
+```
 
 ## Linux/macOS
 

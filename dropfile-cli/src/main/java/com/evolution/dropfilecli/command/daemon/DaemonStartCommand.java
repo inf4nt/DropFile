@@ -1,6 +1,6 @@
 package com.evolution.dropfilecli.command.daemon;
 
-import com.evolution.dropfilecli.client.DaemonClient;
+import com.evolution.dropfile.client.DaemonClient;
 import com.evolution.dropfilecli.command.AbstractCommandHandler;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;

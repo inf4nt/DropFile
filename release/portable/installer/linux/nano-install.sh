@@ -30,8 +30,10 @@ echo "✅ Compatible Java found (version $CURRENT_VERSION)."
 
 LOCAL_BIN="$HOME/.local/bin"
 mkdir -p "$LOCAL_BIN"
-ln -sf "$APPLICATION_HOME/bin/$APPLICATION_NAME" "$LOCAL_BIN/$APPLICATION_NAME"
-echo "✅ Symlink created: $LOCAL_BIN/$APPLICATION_NAME"
+for NAME in dropf dropft; do
+    ln -sf "$APPLICATION_HOME/bin/$NAME" "$LOCAL_BIN/$NAME"
+    echo "✅ Symlink created: $LOCAL_BIN/$NAME"
+done
 
 BASHRC="$HOME/.bashrc"
 if [ ! -f "$BASHRC" ]; then
@@ -47,12 +49,12 @@ if ! grep -q '\.local/bin' "$BASHRC" 2>/dev/null; then
 
     echo "=== Installation complete! ==="
     echo ""
-    echo "💡 To start using '$APPLICATION_NAME', please restart Termux."
+    echo "💡 To start using 'dropf' and 'dropft', please restart Termux."
     echo ""
 else
     echo "✅ Environment already configured."
     echo "=== Installation complete! ==="
     echo ""
-    echo "You can run: $APPLICATION_NAME"
+    echo "You can run: dropf or dropft"
     echo ""
 fi

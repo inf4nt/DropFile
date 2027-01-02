@@ -19,12 +19,13 @@ application-layer tunnel (X25519 key agreement, HKDF-SHA256, ChaCha20-Poly1305).
 - **Designed for forward secrecy (unaudited):** each session derives fresh keys from an ephemeral X25519 exchange. Session keys live only in memory.
 - **Per-peer identities:** a separate RSA-2048 key pair is created for each pair of peers, so reconnecting after a restart needs no secret.
 - **Quickshare:** share a file with any device (phone, TV, browser) through a short-lived link and QR code, optionally inside an AES-256 encrypted ZIP.
+- **Terminal interface:** `dropft` does what the command line does, with menus and tables, also on a phone in Termux.
 - **LAN discovery:** daemons announce themselves over multicast so you can find peers on the local network.
 - **Small footprint:** the launchers default to 1 CPU and a 256 MB heap for the daemon, and the daemon shuts itself down after a period of inactivity.
 
 # System Topology
-- DropFile splits responsibilities between a command-line client (`CLI`) and a long-running network worker (`Daemon`).
-- The CLI controls its own daemon through the control plane (`/api/*`). Daemons talk to each other through the peer plane (handshake and tunnel endpoints).
+- DropFile splits responsibilities between two clients on this machine, a command-line client (`CLI`, `dropf`) and a terminal interface (`dropft`), and a long-running network worker (`Daemon`).
+- A client controls its own daemon through the control plane (`/api/*`). Daemons talk to each other through the peer plane (handshake and tunnel endpoints).
 - Both planes are served on the same port (`18181` by default).
 
 <img src="./assets/cli-daemon-tunnel-daemon.png" alt="Schema">
@@ -92,6 +93,8 @@ per-peer RSA keys and exchange fresh X25519 keys, which gives new session keys.
   too far in the future, or already seen are rejected.
 
 # CLI-to-Daemon Control Plane
+What this section says about the CLI holds for the terminal interface `dropft` too.
+
 - **Daemon token:** the management API (`/api/*`) requires a Bearer token. The daemon generates a new token on every start
   and writes it, encrypted, to `conf/.daemon.bin`. Requests without a valid token get `404`.
 - **Automatic CLI authentication:** the CLI reads and decrypts `conf/.daemon.bin` and adds the token to its requests, so no login is needed.
@@ -167,8 +170,8 @@ DropFile does not restrict the permissions of the folder itself, so the operatin
 Also on a shared machine:
 - **Do not write secrets on the command line.** Other users can see the arguments of your processes. Use `--secret` without a value, and the program asks for the access key
   or the quickshare password; the `connect` commands printed by `dropf connections access generate` already have this form.
-- **Known limitation:** the CLI does not check that the process answering on the daemon's port is your daemon. While your daemon is stopped, another user can listen on that port
-  and receive what the CLI sends.
+- **Known limitation:** the CLI and `dropft` do not check that the process answering on the daemon's port is your daemon. While your daemon is stopped, another user can listen on that port
+  and receive what they send. `dropft` asks for the access key and the quickshare password in masked fields.
 
 Root, and anything that runs under your own account, is out of scope.
 
@@ -205,11 +208,15 @@ The daemon's resources can be changed with environment variables read by the lau
 | `DROPFILE_CLI_RAM_MB_XMX`    | `128`   | CLI        |
 | `DROPFILE_CLI_RAM_MB_XMS`    | `64`    | CLI        |
 | `DROPFILE_CLI_CDS_ENABLED`   | `true` (`false` in the portable build) | CLI |
+| `DROPFILE_TUI_CPU_COUNT`     | `1`     | terminal interface |
+| `DROPFILE_TUI_RAM_MB_XMX`    | `128`   | terminal interface |
+| `DROPFILE_TUI_RAM_MB_XMS`    | `64`    | terminal interface |
 | `DROPFILE_DAEMON_APPLICATION_HOME_DIRECTORY` | the installation directory | daemon |
 
 **Idle shutdown:** when the daemon has had no activity for 30 minutes, it shuts itself down.
 Change this with `dropfile.daemon.idle.shutdown-timeout` (`0` disables it). In-memory state, such as session keys,
 access keys, and quickshare links, is lost when the daemon stops.
+An open `dropft` counts as activity. It stops asking the daemon 20 minutes after the last key, so the idle time of the daemon starts then.
 
 # Installation
 
@@ -227,11 +234,12 @@ Each archive unpacks into a `dropfile/` folder with `bin/`, `conf/`, `downloads/
 # Support
 The application runs on any platform with Java 25 or newer.
 Tested on: Windows 10/11 x64, WSL2, Debian x64, macOS x64, Termux (Android).
+The terminal interface `dropft` was tested in Linux containers, under tmux; it has not been tried yet on the other platforms.
 
 ##### Windows
 1. Unpack the archive, for example to `C:\dropfile` (`tar -xzf dropfile-windows-x64.tar.gz`).
 2. Add `C:\dropfile\bin` (the `bin` folder of the unpacked archive) to `PATH`. The launchers find their installation from their own location, so no other variable is needed.
-3. Open a new terminal and run `dropf`.
+3. Open a new terminal and run `dropf`, or `dropft` for the terminal interface.
 
 ##### Linux/macOS
 1. Unpack the archive into your home directory:
@@ -246,6 +254,7 @@ export PATH=$PATH:$HOME/dropfile/bin
 ```
 #2 Symlink
 $ ln -sf "$HOME/dropfile/bin/dropf" "$HOME/.local/bin/dropf"
+$ ln -sf "$HOME/dropfile/bin/dropft" "$HOME/.local/bin/dropft"
 ```
 ```
 #3 Direct execution
@@ -272,14 +281,17 @@ Commands:
   start           Daemon start
   shutdown        Daemon shutdown
 ```
+Run `dropft` for the terminal interface.
 
 # Termux (Android)
 Termux uses the portable build and needs Java 25 or newer. In the unpacked portable archive:
-1. Run `./installer/termux/full-install.sh` to install Java 25 and set up the `dropf` command.
+1. Run `./installer/termux/full-install.sh` to install Java 25 and set up the `dropf` and `dropft` commands.
 2. Or run `./installer/termux/nano-install.sh` if Java 25 is already installed.
 
-Both scripts create a `dropf` symlink in `~/.local/bin`. On regular Linux with Java already installed,
+Both scripts create `dropf` and `dropft` symlinks in `~/.local/bin`. On regular Linux with Java already installed,
 use `./installer/linux/nano-install.sh`.
+
+To choose files of the phone in `dropft`, run `termux-setup-storage` once. Esc, Tab, Ctrl and the arrows are in the extra row of the Termux keyboard.
 
 # Examples
 Start the daemon first:
@@ -375,6 +387,36 @@ $ dropf connections download kill-all
 
 `kill` deletes whatever is at the operation's destination path. If you deleted a downloaded file and later put another file with the same name there, `kill` of the old operation removes the new file.
 
+# Terminal interface
+
+`dropft` is a terminal interface for the daemon on the same machine. It does what the `dropf` commands do: connections, shared files, downloads, quickshare links and the daemon itself.
+It needs a terminal of at least 40x12 characters, so it also works on a phone held upright, with the keyboard open.
+If the daemon is not running, `dropft` offers to start it.
+
+| Key | What it does |
+|---|---|
+| arrows, PgUp, PgDn, Home, End | move |
+| Enter | open, or answer with the focused button |
+| Esc | back; on the menu, quit |
+| Tab, Shift+Tab | next and previous field, button or link |
+| Space | mark a row, or change a field |
+| Ctrl+N | add, connect, generate or download, depending on the screen |
+| Ctrl+D, Delete | remove, disconnect, revoke or kill |
+| Ctrl+X | the same for all rows |
+| Ctrl+E, Ctrl+Y | reconnect, ping |
+| Ctrl+T | mark all visible rows |
+| Ctrl+F, Ctrl+O, Ctrl+L | filter, sort, download status |
+| Ctrl+R | refresh |
+| Ctrl+U, Backspace | in the file chooser: hidden files, parent folder |
+| Ctrl+G | list of everything that can be done on this screen |
+| Ctrl+Q, Ctrl+C | quit |
+
+The last line of the screen shows the keys that work right now; Ctrl+G lists them all, which helps on a narrow screen or when the terminal takes a key for itself.
+
+- **Marks:** actions work on the marked rows, or on the row under the cursor if none is marked.
+- **Choosing a file:** adding a share or a quickshare link opens a file chooser. Enter opens a folder or picks a file; typing filters the list, and a path can be typed or pasted.
+- **QR code:** the details of a quickshare link and of an access key show it when the window is large enough (about 40x40 characters); otherwise a note says how much room it needs.
+- **Copying:** long values are shown whole. Select them with the selection of your terminal.
 # 🌐 Public Internet Routing (Cloudflare Tunnel)
 
 Two daemons behind NAT or firewalls usually cannot reach each other directly. Instead of forwarding ports on your router,
@@ -507,7 +549,7 @@ DropFile is portable and self-contained. It does not install system services or 
 | `.node.identity.bin`                    | Node keys                                        | Yes       |
 | `.trustin.bin`, `.trustout.bin`         | Keys of trusted peers                            | Yes       |
 | `share.entries.json`, `download.entries.json` | Shared files and download history          | No        |
-| `dropfile-daemon.application.properties`, `dropfile-cli.application.properties` | Configuration | No |
+| `dropfile-daemon.application.properties`, `dropfile-cli.application.properties`, `dropfile-tui.application.properties` | Configuration | No |
 
 The plain JSON files (`share.entries.json`, `download.entries.json`) can be edited by hand, but only while the daemon is stopped, and at your own risk.
 A running daemon keeps their content in memory and overwrites the file on its next change, so an edit made while it runs is lost.
@@ -526,7 +568,7 @@ who can also read that directory, and the folder is no longer enough to restore 
 2. Move `conf/.installation.json` to a directory of its own. The daemon does not share anything inside the seed directory or any folder that contains it, so a seed
    kept directly in your home directory would block sharing from the whole home directory.
 3. Set `DROPFILE_DAEMON_INSTALLATION_SEED_DIRECTORY` to that directory permanently for your account (`setx` on Windows, your shell profile on Linux and macOS),
-   then open a new terminal. Both the daemon and the CLI need it.
+   then open a new terminal. The daemon, the CLI and `dropft` need it.
 
 If the daemon is started without the variable, it creates a new seed in `conf/` and then fails to start, because that seed cannot decrypt the existing files.
 The log in `logs/` says `Cannot decrypt` and names the file; `dropf daemon start` itself does not print it. Delete the new `conf/.installation.json`, set the variable and
@@ -564,6 +606,10 @@ and listens on port `28282`; the CLI is in the same container. It asks whether t
 Run CLI commands with the wrapper script, which calls `docker exec` in the container:
 ```
 $ docker/dropfile-cli.docker.wrapper.sh status
+```
+The terminal interface runs the same way:
+```
+$ docker/dropfile-tui.docker.wrapper.sh
 ```
 The CLI reaches the daemon over `127.0.0.1` inside the container, so `/api/*` works there. Requests that arrive through the published
 port `28282` come from the Docker network, not from loopback, so the daemon rejects them. Peers and quickshare downloads use that port as before.

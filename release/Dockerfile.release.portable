@@ -2,7 +2,9 @@ FROM maven:3.9.13-amazoncorretto-25-alpine AS maven_dependencies
 COPY pom.xml pom.xml
 COPY /dropfile-common/pom.xml dropfile-common/pom.xml
 COPY /dropfile-store/pom.xml dropfile-store/pom.xml
+COPY /dropfile-client/pom.xml dropfile-client/pom.xml
 COPY /dropfile-cli/pom.xml dropfile-cli/pom.xml
+COPY /dropfile-tui/pom.xml dropfile-tui/pom.xml
 COPY /dropfile-daemon/pom.xml dropfile-daemon/pom.xml
 RUN mvn clean verify --fail-never
 
@@ -11,10 +13,16 @@ COPY dropfile-common/src dropfile-common/src
 RUN mvn -pl dropfile-common install
 COPY dropfile-store/src dropfile-store/src
 RUN mvn -pl dropfile-store install
+COPY dropfile-client/src dropfile-client/src
+RUN mvn -pl dropfile-client install
 
 FROM build_shared AS build_dropfile_cli
 COPY /dropfile-cli/src dropfile-cli/src
 RUN mvn -pl dropfile-cli install
+
+FROM build_shared AS build_dropfile_tui
+COPY /dropfile-tui/src dropfile-tui/src
+RUN mvn -pl dropfile-tui install
 
 FROM build_shared AS build_dropfile_daemon
 COPY /dropfile-daemon/src dropfile-daemon/src
@@ -33,14 +41,16 @@ COPY /release/portable/bin /dropfile/bin
 COPY /release/portable/installer /dropfile/installer
 COPY /dropfile-daemon/src/main/resources/application.properties /dropfile/conf/dropfile-daemon.application.properties
 COPY /dropfile-cli/src/main/resources/application.properties /dropfile/conf/dropfile-cli.application.properties
+COPY /dropfile-tui/src/main/resources/application.properties /dropfile/conf/dropfile-tui.application.properties
 
 COPY --from=build_dropfile_cli /dropfile-cli/target/*.jar /dropfile/jars/cli/dropfile-cli.jar
+COPY --from=build_dropfile_tui /dropfile-tui/target/*.jar /dropfile/jars/tui/dropfile-tui.jar
 COPY --from=build_dropfile_daemon /dropfile-daemon/target/*.jar /dropfile/jars/daemon/dropfile-daemon.jar
 
 RUN find /dropfile/bin/ -type f -exec sed -i 's/\r$//' {} +
 RUN find /dropfile/installer -type f -name "*.sh" -exec sed -i 's/\r$//' {} +
 
-RUN chmod +x /dropfile/bin/dropf /dropfile/bin/dropfd
+RUN chmod +x /dropfile/bin/dropf /dropfile/bin/dropft /dropfile/bin/dropfd
 RUN find /dropfile/installer -type f -name "*.sh" -exec chmod +x {} +
 
 RUN tar -czf dropfile.tar.gz dropfile

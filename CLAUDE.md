@@ -8,7 +8,7 @@ Requires **Java 25**. Each module uses Spring Boot 4.1 (`spring-boot-starter-par
 
 ```sh
 mvn clean verify                      # what CI runs (.github/workflows/ci-cd.yml)
-mvn package                           # builds the daemon and CLI jars used by development/ scripts
+mvn package                           # builds the daemon, CLI and TUI jars used by development/ scripts
 mvn -pl dropfile-daemon -am test -Dtest=ClassName -Dsurefire.failIfNoSpecifiedTests=false        # single test class
 mvn -pl dropfile-daemon -am test -Dtest='ClassName#method' -Dsurefire.failIfNoSpecifiedTests=false # single method
 # mutation testing of one class, run by hand (the `mutation` profile of dropfile-daemon; the report is in dropfile-daemon/target/pit-reports)
@@ -21,23 +21,23 @@ The `break-finding` skill checks a finding from `AUDIT.md`, or a new attack idea
 
 The `run-audit` skill (agent `security-auditor`) looks for new findings by reading the code, and `verify-audit` (agent `audit-fact-checker`) checks that the files, classes, endpoints, properties and commits cited in `AUDIT.md` exist.
 
-Inter-module dependencies resolve through `${project.version}`, so build from the root (or use `-am`) after changing `dropfile-common` or `dropfile-store`. When you bump the version, update every module `pom.xml` as well as the root one.
+Inter-module dependencies resolve through `${project.version}`, so build from the root (or use `-am`) after changing `dropfile-common`, `dropfile-store` or `dropfile-client`. When you bump the version, update every module `pom.xml` as well as the root one.
 
 ## Running locally
 
 `development/README.md` has the details. After `mvn package`:
 
-- `development/dev-daemon.{sh,cmd}` and `development/dev-cli.{sh,cmd}` start a daemon or CLI instance. The instance defaults to `dev2` on port `18182`; override it with `DROPFILE_DEV_INSTANCE` / `DROPFILE_DEV_PORT` (and `DROPFILE_DEV_HOST` for the CLI; the daemon rejects any non-loopback host with a 404, so use it only to test that restriction). Instance data lives in `conf/<instance>/`. The scripts fail if `target/` holds more than one jar.
+- `development/dev-daemon.{sh,cmd}`, `development/dev-cli.{sh,cmd}` and `development/dev-tui.{sh,cmd}` start a daemon, CLI or TUI instance. The instance defaults to `dev2` on port `18182`; override it with `DROPFILE_DEV_INSTANCE` / `DROPFILE_DEV_PORT` (and `DROPFILE_DEV_HOST` for the CLI; the daemon rejects any non-loopback host with a 404, so use it only to test that restriction). Instance data lives in `conf/<instance>/`. The scripts fail if `target/` holds more than one jar.
 - A daemon launched from the IDE uses port `18181` and the root `conf/` directory, so it stays separate from the script instances.
 - To test daemon-to-daemon flows, start two instances with different names and ports.
 
 Docker (`docker/`) and release packaging (`release/release.<target>.sh`, plus `release.windows.x64.bat`; each builds inside Docker and writes `release/dropfile-<target>.tar.gz`: linux/macos/windows x64 bundles with a Temurin JRE, plus a portable one without a JRE whose `installer/` holds the Termux and Linux install scripts) are separate from day-to-day development. CI runs tests on PRs to `main`/`master`; a push builds all release targets and updates the `nightly` GitHub release.
 
-The image in `docker/` (`docker/Dockerfile`, started by `docker/build.run.sh` with one of the two compose files) runs the daemon and the CLI in one container named `dropfile`, on port 28282. The daemon is the main process, and the CLI runs through `docker exec` (see `docker/dropfile-cli.docker.wrapper.sh`), so it reaches the daemon over loopback.
+The image in `docker/` (`docker/Dockerfile`, started by `docker/build.run.sh` with one of the two compose files) runs the daemon and the CLI in one container named `dropfile`, on port 28282. The daemon is the main process, and the CLI runs through `docker exec` (see `docker/dropfile-cli.docker.wrapper.sh`), so it reaches the daemon over loopback. `dropft` runs the same way (`docker/dropfile-tui.docker.wrapper.sh`).
 
 ## Architecture
 
-Two Spring Boot applications share two libraries:
+Three Spring Boot applications share libraries:
 
 - **dropfile-common**: crypto primitives, DTOs and stream utilities in `io/` (most of the common tests live there).
 - **dropfile-store**: the persistence framework. `KeyValueStore` / `SingleValueStore` / `BootstrapStore` have runtime, file-backed and cacheable variants, serialized as JSON. Which variant each store uses is wired in `DropFileDaemonConfiguration`:
@@ -47,9 +47,11 @@ Two Spring Boot applications share two libraries:
   **File stores rewrite the whole file on every change, and a cacheable store reads it again after a change. This is accepted by design: do not report it and do not propose an append-only log, sharding, one file per entry, deferred writes, a write-through cache or an embedded database.** The stores hold hundreds or thousands of entries, and a write costs about the same (10 to 60 ms on Windows) whatever the size, because creating the file and the atomic move dominate. Downloads write to the store only when their status changes, not per chunk. The plain JSON files stay readable and editable by hand, with the daemon stopped (see `README.md`, "What is in `conf/`"); a running daemon does not notice an edit and overwrites it on its next change, and detecting that is not planned.
   - In memory only (lost on restart): access keys, quickshare links, handshake sessions.
   
-  The CLI uses only the secret and seed stores, to read the daemon token.
+  The CLI and the TUI use only the secret and seed stores, to read the daemon token.
+- **dropfile-client**: the client of the daemon's control plane, used by the CLI and the TUI, without Spring: `DaemonClient`, the wiring of the token store (`DaemonSecretStoreFactory`, which reads the seed from its file each time, because the TUI runs long enough for the daemon to create it), the daemon state check (`DaemonProbe`) and the daemon start (`DaemonStarter`).
 - **dropfile-daemon**: a long-running HTTP server (virtual threads, port 18181).
-- **dropfile-cli**: a picocli + Spring Boot client (`dropf`). All daemon calls go through `client/DaemonClient`. Commands live under `command/`, grouped as `connections`, `daemon` and `quickshare`; `RootCommand` also exposes `start`/`status`/`shutdown` shortcuts. Global options (`--live`, `--list`, `--table`, `--stacktrace`, `--ignore-error`, `-y` for auto confirmation) are added to every command at runtime in `DropFileCliCommandLineRunner`. There is no TUI yet.
+- **dropfile-tui**: the terminal UI (`dropft`), Spring Boot + TamboUI (Toolkit DSL), specified in `specs/tui/`, in every release archive. Only the main class and the packages `config` and `terminal` know Spring. Screens change only on the UI thread; background results arrive as `UiTask` events. Tests drive the screens without a terminal through `app/TestUi`; they do not use Mockito.
+- **dropfile-cli**: a picocli + Spring Boot client (`dropf`). All daemon calls go through `DaemonClient` of `dropfile-client`. Commands live under `command/`, grouped as `connections`, `daemon` and `quickshare`; `RootCommand` also exposes `start`/`status`/`shutdown` shortcuts. Global options (`--live`, `--list`, `--table`, `--stacktrace`, `--ignore-error`, `-y` for auto confirmation) are added to every command at runtime in `DropFileCliCommandLineRunner`. The terminal UI is `dropfile-tui`.
 
 ### Daemon HTTP surface: two planes
 
@@ -88,7 +90,7 @@ Daemon defaults are in `dropfile-daemon/src/main/resources/application.propertie
 
 Installed builds are configured through `conf/dropfile-daemon.application.properties` (for example `dropfile.daemon.external-host` for Cloudflare-tunnel setups). The launchers pass `-Dspring.config.location=file:...`, which **replaces** the classpath file instead of overriding it; the release build copies `application.properties` into `conf/` for that reason. Properties are injected with `@Value("${...}")` and no defaults, so a new key must go into `application.properties`, and an existing installation whose `conf/` file lacks the key will fail to start. That is accepted (see "No backward compatibility").
 
-The launchers (`release/unix`, `release/windows`, `release/portable/bin`) set the JVM limits from `DROPFILE_DAEMON_CPU_COUNT` / `DROPFILE_DAEMON_RAM_MB_XMX` (default 1 CPU, 256 MB heap) and the `DROPFILE_CLI_*` equivalents. The daemon shuts itself down after `dropfile.daemon.idle.shutdown-timeout` (30m) without activity.
+The launchers (`release/unix`, `release/windows`, `release/portable/bin`) set the JVM limits from `DROPFILE_DAEMON_CPU_COUNT` / `DROPFILE_DAEMON_RAM_MB_XMX` (default 1 CPU, 256 MB heap) and the `DROPFILE_CLI_*` and `DROPFILE_TUI_*` equivalents. The launchers of `dropft` switch Spring AOT on and make no start-up cache; its settings file is `conf/dropfile-tui.application.properties`, for which the rules above hold. The daemon shuts itself down after `dropfile.daemon.idle.shutdown-timeout` (30m) without activity.
 
 ## Machines shared with other users
 

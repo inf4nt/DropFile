@@ -1,6 +1,6 @@
 package com.evolution.dropfilecli.command;
 
-import com.evolution.dropfilecli.client.DaemonClient;
+import com.evolution.dropfile.client.DaemonClient;
 import com.evolution.dropfilecli.config.CliApplicationProperties;
 import com.evolution.dropfilecli.util.Spinner;
 import com.evolution.dropfilecli.util.TablePrinter;

@@ -1,0 +1,6 @@
+<configuration>
+    <appender name="NONE" class="ch.qos.logback.core.helpers.NOPAppender"/>
+    <root level="OFF">
+        <appender-ref ref="NONE"/>
+    </root>
+</configuration>
