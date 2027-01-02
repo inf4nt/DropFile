@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 17.
+Open: 18.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -28,6 +28,7 @@ Open: 17.
 - [ ] 18. After an update over an old folder the old CLI keeps running (bug)
 - [x] 19. `dropf start` reports success when the daemon failed to start (bug)
 - [ ] 20. Investigate the Java AOT cache instead of CDS for the CLI on Termux (tech)
+- [ ] 21. `RetryExecutor` needs a total time limit, `globalTimeout` (feature)
 
 ## Items
 
@@ -309,3 +310,16 @@ Before starting, tell apart "nothing is listening" from "the CLI cannot read the
 **Where.** A real Android phone if there is one. An emulator with an `x86_64` image shows whether the cache works in Termux and roughly how the two caches compare, not the speed of an ARM phone; an ARM image on a PC is too slow to measure anything. Termux has an `openjdk-25` package (from reports in `termux-packages`, not checked by us).
 
 **Result.** A change of the launchers only if the gain is noticeable. If there is one, do it together with item 18: an AOT cache goes stale after an update in the same way.
+
+### 21. `RetryExecutor` needs a total time limit, `globalTimeout` (feature)
+
+**Problem.** `RetryExecutor` limits the number of attempts (`attempts`), the pause between them (`delay`) and one call (`callTimeout`), but not the whole run. The total depends on how long each call takes, so a caller cannot say "give up after 30 seconds". In `DaemonStartCommand` (item 19) the wait is 20 attempts, 1 second apart, with a 3 second call timeout: about 20 seconds when a ping fails at once, about 80 when every ping runs into its timeout.
+
+**Solution.** A builder option `globalTimeout(Duration)` that limits the whole `run()`, calls and pauses together. No limit by default, so the existing callers do not change.
+
+**To decide.**
+- Whether the limit cuts a running call (the call gets the smaller of `callTimeout` and the time left) or only stops new attempts. Cutting it makes the limit hold as stated.
+- What `run()` throws when the time is over: the exceptions collected so far, as after the last attempt, or a `TimeoutException` as the cause.
+- A pause that would end after the limit is shortened or skipped together with the attempt that follows it.
+
+**Tests.** In `RetryExecutorTest`: the limit ends a run that still has attempts left; it cuts a call that hangs; a run that ends in time is not affected. Then `DaemonStartCommand` can state its wait as a duration.
