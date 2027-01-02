@@ -15,8 +15,8 @@ public interface FileDownloadStore
         }
         DownloadFile.DownloadFileStatus currentStatus = downloadFile.status();
         if (!canTransitionTo(currentStatus)) {
-            throw new IllegalArgumentException("FileDownloadEntryStore action failed. Status transition failed. Key %s status from %s to %s"
-                    .formatted(key, currentStatus, value.status())
+            throw new IllegalArgumentException(errorMessage("Status transition failed. Key %s status from %s to %s"
+                    .formatted(key, currentStatus, value.status()))
             );
         }
     }

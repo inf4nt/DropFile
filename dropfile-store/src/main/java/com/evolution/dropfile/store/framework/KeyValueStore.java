@@ -9,7 +9,7 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 // TODO add Key class as a key for KeyValueStore. Get rid of String.class
-public interface KeyValueStore<V> {
+public interface KeyValueStore<V> extends DescribedStore {
 
     Map<String, V> save(Callable<? extends Map<String, V>> callable,
                         UnaryOperator<Map<String, V>> preCommit,
@@ -59,7 +59,7 @@ public interface KeyValueStore<V> {
         return save(
                 () -> {
                     if (get(key).isPresent()) {
-                        throw new IllegalStateException("Key already exists %s. Unable to process insert operation".formatted(key));
+                        throw new IllegalStateException(errorMessage("Key already exists %s. Unable to process insert operation".formatted(key)));
                     }
                     return Map.of(key, callable.call());
                 },
@@ -105,9 +105,7 @@ public interface KeyValueStore<V> {
 
     default Map.Entry<String, V> getRequired(String key) {
         return get(key)
-                .orElseThrow(() -> new NoSuchElementException(String.format(
-                        "Store %s. No key %s found", getClass().getSimpleName(), key
-                )));
+                .orElseThrow(() -> new NoSuchElementException(errorMessage("No key %s found".formatted(key))));
     }
 
     default Map.Entry<String, V> getRequiredByCriteriaKey(CriteriaEnvelope criteriaEnvelopeKey) {
@@ -119,7 +117,7 @@ public interface KeyValueStore<V> {
 
         if (!matchResult.notFound().isEmpty()) {
             throw new NoSuchElementException(
-                    "Store %s. No items found for criteria: %s".formatted(getClass().getSimpleName(), criteriaEnvelopeKey.value())
+                    errorMessage("No items found for criteria: %s".formatted(criteriaEnvelopeKey.value()))
             );
         }
 
@@ -131,9 +129,9 @@ public interface KeyValueStore<V> {
         int matchesCount = (matches != null) ? matches.size() : 0;
 
         throw new IllegalStateException(
-                "Store %s. Ambiguous key criteria '%s'. Found %d matches".formatted(
-                        getClass().getSimpleName(), criteriaEnvelopeKey.value(), matchesCount
-                )
+                errorMessage("Ambiguous key criteria '%s'. Found %d matches".formatted(
+                        criteriaEnvelopeKey.value(), matchesCount
+                ))
         );
     }
 

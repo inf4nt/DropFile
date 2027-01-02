@@ -64,6 +64,6 @@ public interface HandshakeTrustedOutStore extends KeyValueStore<HandshakeTrusted
         return getAll().entrySet()
                 .stream()
                 .max(Comparator.comparing(o -> o.getValue().updated()))
-                .orElseThrow(() -> new NoSuchElementException("No trusted out last updated found. The trusted out store is empty"));
+                .orElseThrow(() -> new NoSuchElementException(errorMessage("No trusted out last updated found. The store is empty")));
     }
 }

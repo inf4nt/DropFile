@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 18.
+Open: 17.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -24,7 +24,7 @@ Open: 18.
 - [ ] 14. Move every filesystem-touching test into the e2e Docker module (tech)
 - [ ] 15. A quickshare folder download can make the daemon unresponsive (tech, audit 9.1)
 - [ ] 16. A lifetime for a connection, set by the side that is connected to (feature)
-- [ ] 17. A missing value in a store says which store and where it looked (bug)
+- [x] 17. A missing value in a store says which store and where it looked (bug)
 - [ ] 18. After an update over an old folder the old CLI keeps running (bug)
 - [x] 19. `dropf start` reports success when the daemon failed to start (bug)
 - [ ] 20. Investigate the Java AOT cache instead of CDS for the CLI on Termux (tech)
@@ -250,6 +250,8 @@ Store InstallationSeedBootstrapStoreCacheable. No value found in /home/alice/dro
 **Tests.** For both `getRequired()`: on an empty file-backed store the message contains the store class name and the file path; on a store over a runtime key-value store it contains the class name of that store. By hand: move the seed out of `conf/` and run `dropf status` without the variable.
 
 **Docs.** `README.md` does not quote this message, so no change is expected.
+
+**Status: fixed (2027-01-02).** Every store error now reads "error. Store name. hint", built by `DescribedStore.errorMessage`; `describe()` is an optional hint, and the file stores return their path. No unit tests; checked by hand with `dropf daemon status` pointed at an empty seed directory.
 
 ### 18. After an update over an old folder the old CLI keeps running (bug)
 

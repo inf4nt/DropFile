@@ -30,4 +30,9 @@ public class DefaultBootstrapStore<V> implements BootstrapStore<V> {
     public V remove() {
         return store.remove(VALUE_NAME);
     }
+
+    @Override
+    public String describe() {
+        return store.describe();
+    }
 }

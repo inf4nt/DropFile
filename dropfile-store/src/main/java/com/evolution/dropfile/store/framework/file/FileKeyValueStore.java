@@ -37,6 +37,11 @@ public class FileKeyValueStore<V> implements KeyValueStore<V> {
 
     private final SerdeOperations<V> serdeOperations;
 
+    @Override
+    public String describe() {
+        return "File " + fileProvider.getFilePath();
+    }
+
     protected void doAfterMutation() {
     }
 
@@ -109,9 +114,9 @@ public class FileKeyValueStore<V> implements KeyValueStore<V> {
         for (Map.Entry<String, V> entry : map.entrySet()) {
             String key = entry.getKey();
             if (key == null || key.isBlank()) {
-                throw new IllegalArgumentException("key cannot be null or empty");
+                throw new IllegalArgumentException(errorMessage("key cannot be null or empty"));
             }
-            Objects.requireNonNull(entry.getValue(), "value cannot be null");
+            Objects.requireNonNull(entry.getValue(), () -> errorMessage("value cannot be null"));
         }
     }
 
@@ -126,7 +131,7 @@ public class FileKeyValueStore<V> implements KeyValueStore<V> {
                 if (validatePolicy == ValidatePolicy.STRICT) {
                     throw e;
                 } else if (validatePolicy != ValidatePolicy.GENTLE) {
-                    throw new IllegalArgumentException("Unknown validate policy " + validatePolicy);
+                    throw new IllegalArgumentException(errorMessage("Unknown validate policy " + validatePolicy));
                 }
             }
         }
@@ -152,7 +157,7 @@ public class FileKeyValueStore<V> implements KeyValueStore<V> {
                             Map.Entry::getKey,
                             entry -> entry.getValue().stream().map(Map.Entry::getKey).toList(),
                             (_, _) -> {
-                                throw new IllegalStateException("Duplicate key found during Map merge");
+                                throw new IllegalStateException(errorMessage("Duplicate key found during Map merge"));
                             },
                             LinkedHashMap::new
                     ));
@@ -216,7 +221,7 @@ public class FileKeyValueStore<V> implements KeyValueStore<V> {
 
             for (String key : keys) {
                 if (key == null || key.isBlank()) {
-                    throw new IllegalArgumentException("Key must not be empty string");
+                    throw new IllegalArgumentException(errorMessage("Key must not be empty string"));
                 }
                 V value = toUpdate.remove(key);
                 if (value != null) {
@@ -295,26 +300,26 @@ public class FileKeyValueStore<V> implements KeyValueStore<V> {
     protected void acquireWriteLock() {
         try {
             if (!writeLock.tryLock(WRITE_LOCK_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                TimeoutException timeoutException = new TimeoutException("Could not acquire write lock for %s within %d seconds"
-                        .formatted(getClass().getSimpleName(), WRITE_LOCK_TIMEOUT_SECONDS));
+                TimeoutException timeoutException = new TimeoutException(errorMessage("Could not acquire write lock within %d seconds"
+                        .formatted(WRITE_LOCK_TIMEOUT_SECONDS)));
                 throw new IllegalStateException(timeoutException.getMessage(), timeoutException);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while acquiring write lock", e);
+            throw new IllegalStateException(errorMessage("Interrupted while acquiring write lock"), e);
         }
     }
 
     protected void acquireReadLock() {
         try {
             if (!readLock.tryLock(READ_LOCK_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                TimeoutException timeoutException = new TimeoutException("Could not acquire read lock for %s within %d seconds"
-                        .formatted(getClass().getSimpleName(), READ_LOCK_TIMEOUT_SECONDS));
+                TimeoutException timeoutException = new TimeoutException(errorMessage("Could not acquire read lock within %d seconds"
+                        .formatted(READ_LOCK_TIMEOUT_SECONDS)));
                 throw new IllegalStateException(timeoutException.getMessage(), timeoutException);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while acquiring read lock", e);
+            throw new IllegalStateException(errorMessage("Interrupted while acquiring read lock"), e);
         }
     }
 

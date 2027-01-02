@@ -15,9 +15,7 @@ public interface ShareFileStore extends KeyValueStore<ShareFile> {
                 .findAny()
                 .orElse(null);
         if (alias != null) {
-            throw new IllegalArgumentException(String.format(
-                    "Duplicate file alias %s %s", value.alias(), alias.getKey()
-            ));
+            throw new IllegalArgumentException(errorMessage("Duplicate file alias %s %s".formatted(value.alias(), alias.getKey())));
         }
     }
 }

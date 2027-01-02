@@ -32,4 +32,9 @@ public class DefaultSingleValueStore<V> implements SingleValueStore<V> {
     public V remove() {
         return store.remove(VALUE_NAME);
     }
+
+    @Override
+    public String describe() {
+        return store.describe();
+    }
 }
