@@ -6,7 +6,7 @@ Each item has a type (`feature`, `bug`, `tech`) and a status. A finished item is
 
 ## Tracker
 
-Open: 18.
+Open: 17.
 
 - [ ] 1. e2e module with Testcontainers, run by hand and by CI (tech)
 - [ ] 2. A rejected quickshare download leaves no log line (bug)
@@ -26,7 +26,7 @@ Open: 18.
 - [ ] 16. A lifetime for a connection, set by the side that is connected to (feature)
 - [ ] 17. A missing value in a store says which store and where it looked (bug)
 - [ ] 18. After an update over an old folder the old CLI keeps running (bug)
-- [ ] 19. `dropf start` reports success when the daemon failed to start (bug)
+- [x] 19. `dropf start` reports success when the daemon failed to start (bug)
 - [ ] 20. Investigate the Java AOT cache instead of CDS for the CLI on Termux (tech)
 
 ## Items
@@ -295,6 +295,8 @@ Before starting, tell apart "nothing is listening" from "the CLI cannot read the
 **Tests.** The three outcomes of the wait, with a fake process and a fake client. By hand: a wrong seed, a busy port, a normal start on a limit of 0.5 CPU.
 
 **Docs.** Check what `README.md` says about `dropf start` and `dropf daemon start`.
+
+**Status: fixed (2027-01-02).** `dropf start` pings until the daemon answers or its process ends, up to 20 times, 1 second apart and with a 3 second timeout each, through `RetryExecutor` (moved to `dropfile-common`). A failure ends with exit code 1. It starts a daemon only when there is no token or nothing is listening. Checked by hand on Windows: a normal start, a second start, a busy port, a wrong seed with the daemon running and stopped. Not checked: Linux, Termux, the time limit. No unit tests for the command.
 
 ### 20. Investigate the Java AOT cache instead of CDS for the CLI on Termux (tech)
 

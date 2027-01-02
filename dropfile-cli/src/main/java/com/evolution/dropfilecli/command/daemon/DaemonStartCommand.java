@@ -1,5 +1,7 @@
 package com.evolution.dropfilecli.command.daemon;
 
+import com.evolution.dropfile.common.concurrent.RetryExecutor;
+import com.evolution.dropfile.store.secret.DaemonSecretStore;
 import com.evolution.dropfilecli.client.DaemonClient;
 import com.evolution.dropfilecli.command.AbstractCommandHandler;
 import lombok.RequiredArgsConstructor;
@@ -8,11 +10,12 @@ import picocli.CommandLine;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.net.http.HttpResponse;
+import java.net.ConnectException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.concurrent.ExecutionException;
 
 @RequiredArgsConstructor
 @Component
@@ -25,11 +28,19 @@ import java.time.Duration;
 )
 public class DaemonStartCommand extends AbstractCommandHandler {
 
+    private static final int PING_ATTEMPTS = 20;
+
+    private static final Duration PING_DELAY = Duration.ofSeconds(1);
+
+    private static final Duration PING_TIMEOUT = Duration.ofSeconds(3);
+
     private final DaemonClient daemonClient;
+
+    private final DaemonSecretStore daemonSecretStore;
 
     @Override
     public void handle() throws Exception {
-        if (isDaemonReachable()) {
+        if (isDaemonRunning()) {
             System.out.println("Daemon is already running");
             return;
         }
@@ -45,14 +56,38 @@ public class DaemonStartCommand extends AbstractCommandHandler {
         execute(executable);
     }
 
+    private boolean isDaemonRunning() throws IOException {
+        if (!hasDaemonToken()) {
+            return false;
+        }
+        try {
+            return daemonClient.daemonPing().statusCode() == 200;
+        } catch (ConnectException _) {
+            return false;
+        }
+    }
+
+    private boolean hasDaemonToken() {
+        try {
+            return daemonSecretStore.get().isPresent();
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "Daemon start failed. Cannot read the daemon token: %s".formatted(e.getMessage()), e
+            );
+        }
+    }
+
     private Path getDaemonExecutablePath() {
+        String executableName = isWindows() ? "dropfd.cmd" : "dropfd";
+        return Paths.get(getApplicationHome(), "bin", executableName).toAbsolutePath().normalize();
+    }
+
+    private String getApplicationHome() {
         String appHome = System.getProperty("dropfile.home");
         if (appHome == null || appHome.isBlank()) {
             throw new IllegalStateException("System property 'dropfile.home' is not set");
         }
-
-        String executableName = isWindows() ? "dropfd.cmd" : "dropfd";
-        return Paths.get(appHome, "bin", executableName).toAbsolutePath().normalize();
+        return appHome;
     }
 
     private boolean isWindows() {
@@ -67,26 +102,29 @@ public class DaemonStartCommand extends AbstractCommandHandler {
         pb.redirectError(ProcessBuilder.Redirect.DISCARD);
 
         Process process = pb.start();
-        boolean exited;
-        try {
-            exited = process.waitFor(Duration.ofSeconds(5));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while waiting for process to exit", e);
-        }
 
-        if (!exited) {
-            System.out.println("Command completed successfully. To get daemon execution status execute $dropf daemon status");
+        if (isAnswering(process)) {
+            System.out.println("Daemon started");
+        } else if (!process.isAlive()) {
+            throw new IllegalStateException(
+                    "Daemon start failed. The process exited with code %d. See the logs in %s"
+                            .formatted(process.exitValue(), Paths.get(getApplicationHome(), "logs"))
+            );
         } else {
-            System.out.println("Process failed. Exit code " + process.exitValue());
+            throw new IllegalStateException("Daemon is not answering yet. Check it with $ dropf daemon status");
         }
     }
 
-    private boolean isDaemonReachable() {
+    private boolean isAnswering(Process process) {
         try {
-            HttpResponse<byte[]> httpResponse = daemonClient.daemonPing();
-            return httpResponse.statusCode() == 200;
-        } catch (Exception _) {
+            int statusCode = RetryExecutor.call(() -> daemonClient.daemonPing().statusCode())
+                    .attempts(PING_ATTEMPTS)
+                    .delay(PING_DELAY)
+                    .callTimeout(PING_TIMEOUT)
+                    .retryIf(it -> process.isAlive() && (it.exception() != null || it.result() != 200))
+                    .run();
+            return statusCode == 200;
+        } catch (ExecutionException _) {
             return false;
         }
     }

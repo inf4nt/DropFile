@@ -1,4 +1,4 @@
-package com.evolution.dropfiledaemon.concurent;
+package com.evolution.dropfile.common.concurrent;
 
 import lombok.RequiredArgsConstructor;
 

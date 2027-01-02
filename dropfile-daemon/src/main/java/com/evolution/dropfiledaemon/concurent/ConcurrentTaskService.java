@@ -1,5 +1,6 @@
 package com.evolution.dropfiledaemon.concurent;
 
+import com.evolution.dropfile.common.concurrent.CallableCancelable;
 import com.evolution.dropfile.common.ThrowableUtils;
 import com.evolution.dropfile.common.function.InterruptibleVoidCallable;
 import com.evolution.dropfile.common.function.VoidCallable;

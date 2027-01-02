@@ -529,7 +529,7 @@ who can also read that directory, and the folder is no longer enough to restore 
    then open a new terminal. Both the daemon and the CLI need it.
 
 If the daemon is started without the variable, it creates a new seed in `conf/` and then fails to start, because that seed cannot decrypt the existing files.
-The log in `logs/` says `Cannot decrypt` and names the file; `dropf daemon start` itself does not print it. Delete the new `conf/.installation.json`, set the variable and
+`dropf daemon start` from such a terminal usually starts nothing: once the daemon has run, the CLI fails with `Cannot read the daemon token`. If the daemon is started another way (`dropfd`), the log in `logs/` says `Cannot decrypt` and names the file; in that case delete the new `conf/.installation.json`, set the variable and
 start again. **Never copy the new file over your own seed:** the encrypted files could not be read any more.
 
 The same happens if the variable points to the wrong directory, for example because of a typo. The new seed is then created in that directory, not in `conf/`:

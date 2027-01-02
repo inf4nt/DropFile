@@ -4,7 +4,7 @@ import com.evolution.dropfile.common.CommonUtils;
 import com.evolution.dropfile.common.io.FileHelper;
 import com.evolution.dropfile.common.io.ThroughputMeter;
 import com.evolution.dropfiledaemon.concurent.ConcurrentTaskService;
-import com.evolution.dropfiledaemon.concurent.RetryExecutor;
+import com.evolution.dropfile.common.concurrent.RetryExecutor;
 import com.evolution.dropfiledaemon.download.FileDownloadOrchestrator;
 import com.evolution.dropfiledaemon.download.procedure.manifest.ChunkManifest;
 import com.evolution.dropfiledaemon.download.procedure.manifest.FileManifest;
